@@ -2,7 +2,8 @@
 
 ## AST
 
-Supports Rust, Go, PHP; unsupported languages return in-band results.
+Language support depends on the workspace's Tower AST configuration. If the
+tool reports the file as unsupported, use a configured language server or text search.
 Spans use bytes and zero-based rows/columns.
 
 | Tool (`tower_ast_` prefix) | Arguments |
