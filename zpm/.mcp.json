@@ -2,7 +2,10 @@
   "mcpServers": {
     "zpm": {
       "command": "zpm",
-      "args": ["serve"]
+      "args": ["serve"],
+      "env": {
+        "CODEX_MCP_PROTOCOL_VERSION": "2026-07-28"
+      }
     }
   }
 }
