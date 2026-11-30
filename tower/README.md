@@ -5,6 +5,7 @@ Workspace MCP integration for Claude Code and Codex.
 The [tower-knowledge skill](skills/tower-knowledge/SKILL.md) guides agents through:
 
 - Indexed file search and directory listing.
+- Search by intent and recall of prior project decisions.
 - Version-guarded edits and concurrent-change handling.
 - AST symbol navigation and editing, LSP reference-aware rename, and lint fixes.
 - Live debugging, one-shot probes, and rr replay for last-write evidence.
@@ -24,7 +25,31 @@ the installed contracts; the skill documents selection criteria and Tower-specif
 
 ## Installation
 
-Install the Tower executable in `PATH` first, then follow the
+Install the Tower executable and Python 3 (`python3`) in `PATH`, then follow the
 [marketplace installation instructions](../README.md#installation). The plugin
 starts `tower mcp`; it does not install the binary or optional sidecars.
 Verify the connection with `/mcp` in Claude Code or the MCP tools in a new Codex session.
+In Codex, review the bundled hooks through `/hooks`.
+
+## Navigation and memory hooks
+
+`SessionStart` gives the agent a short guide to exact search, symbol navigation,
+semantic retrieval and project memory. The agent chooses among the tools its
+client exposes.
+
+`UserPromptSubmit` asks the agent to save a concise handoff with
+`tower_memory_remember` before answering a substantive turn. A handoff can cover
+completed work, a decision and its rationale, verification results and open
+work. A design discussion can qualify even if no files changed. The agent
+chooses the content and checks Tower's durability acknowledgement. Routine
+exchanges are skipped. This requires a writable `agent_memory` sidecar.
+On a later turn, `tower_memory_context_for_task` locates relevant handoffs
+and `tower_memory_get` retrieves the selected records.
+
+`PostToolUse` suggests an AST outline or symbol read after three file reads in
+two minutes in the same session and working directory. It counts reads from
+Read, Tower file reads and simple shell display commands regardless of filename
+extension. Tower determines AST support for the file in the current workspace.
+Exact searches are ignored. A Tower navigation call
+or expiry starts a fresh count. The hint is advisory and uses the plugin data
+directory to track call IDs. If that directory is unavailable, reads proceed normally.

@@ -37,7 +37,7 @@ installing a plugin loads its components.
 - AWF workflows require the `awf` executable in `PATH`.
 - ZPM requires `zpm` in `PATH`; Tower requires `tower` in `PATH`. The plugins
   configure MCP connections but do not install these binaries.
-- ZPM lifecycle hooks require Python 3 (`python3` in `PATH`). In Codex, review
+- Tower and ZPM hooks require Python 3 (`python3` in `PATH`). In Codex, review
   and trust the installed hooks through `/hooks` before they run.
 
 In Claude Code, use `/mcp` to check the bundled servers and `/plugin` to check
@@ -51,7 +51,7 @@ skills and MCP connections.
 |--------|-------------|
 | `awf` | AWF CLI - skills and agents for Claude; skills for Codex |
 | `zpm` | ZPM - skills, agents, hooks and commands for Claude; skills, hooks, and MCP config for Codex |
-| `tower` | Tower - workspace skills and MCP configuration for Claude and Codex |
+| `tower` | Tower - workspace skills, navigation hooks and MCP configuration for Claude and Codex |
 
 ## Author
 
