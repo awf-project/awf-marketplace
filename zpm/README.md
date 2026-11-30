@@ -8,6 +8,13 @@ powered by the Prolog inference engine exposed via MCP.
 Install the ZPM executable in `PATH` and Python 3 (`python3` in `PATH`), then
 follow the [marketplace installation instructions](../README.md#installation).
 The plugin bundles the MCP connection (`zpm serve`) and lifecycle hooks.
+For ZPM 0.5.0, the bundled server configuration selects MCP `2026-07-28`
+so Codex starts the stdio connection with `server/discover`. On Codex
+0.172.0, enable support for this protocol once in your Codex profile.
+
+```sh
+codex features enable mcp_2026_07_28
+```
 
 If building ZPM from source, follow the build prerequisites in the
 [ZPM repository](https://github.com/awf-project/ZPM) and expose the resulting

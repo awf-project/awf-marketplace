@@ -67,7 +67,7 @@ class PluginHooksTest(unittest.TestCase):
                 self.assertIn("tower_memory_remember", context)
                 self.assertIn("durable=true", context)
                 self.assertNotIn(event["prompt"], context)
-                self.assertRegex(context, r"idempotency_key=turn-[0-9a-f]{64}\b")
+                self.assertRegex(context, r"idempotency_key=turn-[0-9a-f]{64}-<record_type>")
                 self.assertEqual(context, self.invoke("tower", turn))
                 self.assertNotEqual(context, self.invoke("tower", {**turn, turn_field: "second"}))
                 self.assertNotEqual(context, self.invoke("tower", {**turn, "session_id": "other"}))
@@ -77,6 +77,13 @@ class PluginHooksTest(unittest.TestCase):
         event = {"hook_event_name": "UserPromptSubmit", "session_id": "session"}
         self.assertIn("stable idempotency_key", self.invoke("tower", event))
         self.assertIsNone(self.invoke("tower", {**event, "permission_mode": "plan"}))
+
+    def test_turn_hook_explains_each_memory_record_type(self):
+        context = self.invoke("tower", {"hook_event_name": "UserPromptSubmit"})
+        for record_type in ("observation", "decision", "bugfix", "review_rule",
+                            "task_note", "session_summary"):
+            with self.subTest(record_type=record_type):
+                self.assertIn(f"{record_type} for ", context)
 
     def test_mixed_clients_retries_and_reset(self):
         self.assertIsNone(self.read(1, "Bash", {"command": "rtk cat 'src/with space.go'"}))

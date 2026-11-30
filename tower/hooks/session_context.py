@@ -38,20 +38,24 @@ def turn_memory_context(event):
         return None
     context = (
         "Before the final reply, if memory writes are available and permitted and "
-        "this turn produced new project knowledge, call tower_memory_remember once "
-        "for a concise handoff. Capture completed work, decisions and their reasons, "
-        "verification results and open work as applicable. A decision alone qualifies. "
-        "Choose decision, bugfix or task_note as record_type and include relevant paths "
-        "in provenance. Skip routine Q&A and already saved outcomes. Omit secrets and "
-        "raw conversation. Confirm durable=true before reporting persistence."
+        "this turn produced new project knowledge, use tower_memory_remember. Set "
+        "record.record_type to observation for a verified "
+        "finding, decision for an agreed choice and its rationale, bugfix for a defect, "
+        "its fix and verification, review_rule for a repeatable project-specific review "
+        "check, task_note for progress, blockers or next steps, and session_summary "
+        "for a session wrap-up or handoff across tasks. Save one concise record per "
+        "applicable type when the outcomes are distinct. Skip routine exchanges and "
+        "already saved outcomes. Include relevant paths or branch in record.provenance. "
+        "Omit secrets and raw conversation. Retry the identical record with its original "
+        "key. Confirm durable=true for each write before reporting persistence."
     )
     turn = event.get("turn_id") or event.get("prompt_id")
     session = event.get("session_id")
     if all(isinstance(value, str) and value for value in (session, turn)):
-        # Replay of the same host event must address the same Tower record.
+        # The type suffix distinguishes records when a turn has several outcomes.
         digest = hashlib.sha256(json.dumps([session, turn]).encode()).hexdigest()
-        return f"{context} Use idempotency_key=turn-{digest} for this handoff."
-    return f"{context} Choose a stable idempotency_key and reuse it on retries."
+        return f"{context} Use idempotency_key=turn-{digest}-<record_type>, substituting the selected type."
+    return f"{context} Choose a stable idempotency_key for each record, distinct across turns and types."
 
 
 def shell_read_path(command):
