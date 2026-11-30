@@ -10,8 +10,8 @@ ZPM embeds Trealla Prolog in a Zig MCP server over STDIO. Use the runtime's inst
 ## Query or persist knowledge
 
 1. Check `get_persistence_status` before relying on durability. In `degraded` mode writes can succeed in memory without surviving restart.
-2. Inspect `get_knowledge_schema` and query the relevant existing predicates before introducing facts or rules. Reuse the project's schema when it fits.
-3. Select the mounted segment with the optional `memory` parameter; omission targets `default`. Read-only segments reject writes. See [memory segments](references/memory-segments.md) for mounting and cross-segment reads.
+2. Use `list_memories` to select the relevant mounted segment for the feature, architecture, feedback or other project scope. For writes, choose a writable segment, falling back to `default` if appropriate. Pass the selected `memory` explicitly. See [memory segments](references/memory-segments.md) for mounting and cross-segment reads.
+3. Inspect `get_knowledge_schema` in that segment and query existing predicates before adding a fact or rule. Use `trace_dependency` for dependency chains and `explain_why` for derivations. When Tower memory is also available, keep narrative decisions and their rationale there unless the project also needs a queryable fact.
 
 Operational distinctions:
 
