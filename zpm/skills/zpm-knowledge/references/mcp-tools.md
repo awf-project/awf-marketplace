@@ -3,13 +3,13 @@
 ## Protocol
 
 - **Transport**: STDIO (stdin/stdout)
-- **Protocol version**: `2025-11-25`
+- **Protocol version**: `2026-07-28`
 - **Server name**: `zpm`
 - **Server version**: `0.4.0`
 
 ## Server Capabilities
 
-After initialization, the server advertises:
+`server/discover` advertises the following capabilities.
 
 | Capability | Supported | Details |
 |------------|-----------|---------|
@@ -25,18 +25,14 @@ Start the server with the `serve` subcommand — running the binary without argu
 zpm serve
 ```
 
-1. Client sends `initialize` with protocol version and client info
-2. Server responds with `InitializeResult` (server info + capabilities)
-3. Client sends `notifications/initialized`
-4. Server accepts `tools/list` and `tools/call` requests
-5. On STDIO EOF, server exits with code 0
+1. Send `server/discover` with the protocol version, client identity, and capabilities in `params._meta`.
+2. Read `result.supportedVersions`, `result.capabilities`, and `result._meta["io.modelcontextprotocol/serverInfo"]`.
+3. Send independent `tools/list` and `tools/call` requests with the same metadata. Close stdin to end the server process.
 
 ## Tool Discovery
 
-Send `tools/list` after the initialize handshake:
-
 ```json
-{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"example","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}
 ```
 
 The response lists all registered tools with their input schemas.

@@ -13,6 +13,8 @@ If building ZPM from source, follow the build prerequisites in the
 [ZPM repository](https://github.com/awf-project/ZPM) and expose the resulting
 `zig-out/bin/zpm` executable through `PATH`.
 
+For Codex CLI 0.171.0, run `codex features enable mcp_2026_07_28` once before starting a new session. The bundled STDIO registration selects MCP revision `2026-07-28` for ZPM.
+
 In Claude Code, verify the server with `/mcp`: its plugin name is
 `plugin:zpm:zpm`. In Codex, start a new session and check the available ZPM tools.
 Use the tool names exposed by the installed runtime; a manually registered
