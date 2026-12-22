@@ -37,18 +37,21 @@ In Codex, review the bundled hooks through `/hooks`.
 semantic retrieval and project memory. The agent chooses among the tools its
 client exposes.
 
-`UserPromptSubmit` asks the agent to save a concise handoff with
-`tower_memory_remember` before answering a substantive turn. A handoff can cover
-completed work, a decision and its rationale, verification results and open
-work. A design discussion can qualify even if no files changed. The agent
-chooses the content and checks Tower's durability acknowledgement. Routine
-exchanges are skipped. This requires a writable `agent_memory` sidecar.
+`UserPromptSubmit` asks the agent to save new project knowledge with
+`tower_memory_remember` before answering. It distinguishes verified findings
+(`observation`), agreed choices (`decision`), verified fixes (`bugfix`),
+reusable review checks (`review_rule`), task progress (`task_note`), and
+session handoffs (`session_summary`). A turn that fixes a defect and establishes
+a new review check can produce both a `bugfix` and a `review_rule`, each with
+its own idempotency key. The agent checks durability for each write and skips
+routine exchanges. This requires a writable `agent_memory` sidecar.
 On a later turn, `tower_memory_context_for_task` locates relevant handoffs
 and `tower_memory_get` retrieves the selected records.
 
-`PostToolUse` suggests an AST outline or symbol read after three code reads in
-two minutes in the same session and working directory. It recognizes Rust, Go
-and PHP paths from Read, Tower file reads and simple shell display commands.
-Exact searches and unsupported file types are ignored. A Tower navigation call
+`PostToolUse` suggests an AST outline or symbol read after three file reads in
+two minutes in the same session and working directory. It counts reads from
+Read, Tower file reads and simple shell display commands regardless of filename
+extension. Tower determines AST support for the file in the current workspace.
+Exact searches are ignored. A Tower navigation call
 or expiry starts a fresh count. The hint is advisory and uses the plugin data
 directory to track call IDs. If that directory is unavailable, reads proceed normally.

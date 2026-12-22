@@ -5,11 +5,11 @@
 - **Transport**: STDIO (stdin/stdout)
 - **Protocol version**: `2026-07-28`
 - **Server name**: `zpm`
-- **Server version**: `0.4.0`
+- **Server version**: reported by `server/discover`
 
 ## Server Capabilities
 
-`server/discover` advertises the following capabilities.
+The discovery response advertises the following capabilities.
 
 | Capability | Supported | Details |
 |------------|-----------|---------|
@@ -25,14 +25,20 @@ Start the server with the `serve` subcommand — running the binary without argu
 zpm serve
 ```
 
-1. Send `server/discover` with the protocol version, client identity, and capabilities in `params._meta`.
-2. Read `result.supportedVersions`, `result.capabilities`, and `result._meta["io.modelcontextprotocol/serverInfo"]`.
-3. Send independent `tools/list` and `tools/call` requests with the same metadata. Close stdin to end the server process.
+Send a discovery request before calling tools. The server accepts empty `params` for discovery.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}
+```
+
+Check `result.supportedVersions` and `result.capabilities`. Read the server name and version from `result._meta["io.modelcontextprotocol/serverInfo"]`. Include the selected protocol version and client metadata in `params._meta` on each subsequent tool request. Close stdin to end the server process.
 
 ## Tool Discovery
 
+Send `tools/list` to retrieve the tool schemas. Each stdio request occupies one line.
+
 ```json
-{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"example","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"example","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
 ```
 
 The response lists all registered tools with their input schemas.

@@ -67,7 +67,7 @@ class PluginHooksTest(unittest.TestCase):
                 self.assertIn("tower_memory_remember", context)
                 self.assertIn("durable=true", context)
                 self.assertNotIn(event["prompt"], context)
-                self.assertRegex(context, r"idempotency_key=turn-[0-9a-f]{64}\b")
+                self.assertRegex(context, r"idempotency_key=turn-[0-9a-f]{64}-<record_type>")
                 self.assertEqual(context, self.invoke("tower", turn))
                 self.assertNotEqual(context, self.invoke("tower", {**turn, turn_field: "second"}))
                 self.assertNotEqual(context, self.invoke("tower", {**turn, "session_id": "other"}))
@@ -77,6 +77,13 @@ class PluginHooksTest(unittest.TestCase):
         event = {"hook_event_name": "UserPromptSubmit", "session_id": "session"}
         self.assertIn("stable idempotency_key", self.invoke("tower", event))
         self.assertIsNone(self.invoke("tower", {**event, "permission_mode": "plan"}))
+
+    def test_turn_hook_explains_each_memory_record_type(self):
+        context = self.invoke("tower", {"hook_event_name": "UserPromptSubmit"})
+        for record_type in ("observation", "decision", "bugfix", "review_rule",
+                            "task_note", "session_summary"):
+            with self.subTest(record_type=record_type):
+                self.assertIn(f"{record_type} for ", context)
 
     def test_mixed_clients_retries_and_reset(self):
         self.assertIsNone(self.read(1, "Bash", {"command": "rtk cat 'src/with space.go'"}))
@@ -89,9 +96,15 @@ class PluginHooksTest(unittest.TestCase):
         self.assertIsNone(self.read(7))
         self.assertIsNotNone(self.read(8))
 
-    def test_irrelevant_tools_and_languages(self):
+    def test_reads_count_regardless_of_filename_extension(self):
+        self.assertIsNone(self.read(1, args={"file_path": "src/main.zig"}))
+        self.assertIsNone(self.read(2, "mcp__tower__tower_read_file", {"path": "src/view.custom"}))
+        self.assertIn("tower_ast_get_outline", self.read(3, "Bash", {"command": "cat Makefile"}))
+
+    def test_irrelevant_tools_and_missing_paths(self):
         for tool, args in [
-            ("Read", {"file_path": "src/a.zig"}), ("Read", {}),
+            ("Read", {"file_path": ""}), ("Read", {}),
+            ("Bash", {"command": "cat -"}), ("Bash", {"command": "head --help"}),
             ("Bash", {"command": "rg -n symbol src/a.rs"}),
             ("Bash", {"command": "cat a.rs && cat b.rs"}),
             ("Bash", {"command": "cat 'missing-quote.rs"}),
