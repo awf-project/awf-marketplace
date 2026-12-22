@@ -23,7 +23,7 @@ src/
     ffi.zig             # extern "C" declarations matching Trealla exports
     capture.zig         # stdout redirection and JSON output parsing for queries
   tools/
-    context.zig         # engine singleton (setEngine/getEngine)
+    context.zig         # segment engine and persistence routing
     echo.zig            # echo tool handler
     remember_fact.zig   # remember_fact tool handler
     define_rule.zig     # define_rule tool handler

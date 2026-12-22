@@ -7,6 +7,7 @@ ZPM pairs a Zig MCP server with a Trealla Prolog logic engine linked in-process 
 - `docs/ADR/0003-knowledge-base-persistence-via-wal-and-snapshots.md`
 - `docs/ADR/0004-trealla-prolog-via-c-ffi-replacing-scryer.md`
 - `docs/ADR/0005-zig-cli-full-reclaim.md`
+- `docs/ADR/0006-per-segment-engines-for-memory-isolation.md`
 
 `docs/ADR/README.md` is the authoritative index. The upstream ADR text is the source of truth; this page summarizes the load-bearing conclusions for skill consumers.
 
@@ -41,16 +42,15 @@ Rejected alternatives include serialising the full knowledge base on every write
 
 **Consequences for skill users:**
 
-- Persistence is **project-scoped and per-segment**. Each `.zpm/` directory is a self-contained set of knowledge bases; switching projects switches state. Within a project, each mounted segment has its own WAL and snapshot files (see "Segmented memory" below).
-- `PersistenceManager.init` takes **two paths per segment**: a WAL path (`.zpm/data/<name>.wal`) and a snapshot directory (`.zpm/kb/<name>/`, which also holds auto-loaded `*.pl`). The separation lets `kb/` be committed to version control while `data/` stays ephemeral.
+- Persistence is per segment. Project-scoped memories belong to one `.zpm/` directory. Global memories can be mounted in multiple projects.
+- `PersistenceManager.init` takes a WAL directory and a snapshot directory. Named segments pass the segment directory for both. See the [directory layout](memory-segments.md#directory-layout).
 - Facts and rules survive process restart without client re-loading. ADR 0001's "engine state does not survive a restart" is now scoped to the in-memory case only; the durable path is the default.
 - If WAL or snapshot I/O fails at startup (missing or non-writable `.zpm/data/`), `PersistenceManager` falls back to **degraded mode**: writes still execute against the in-memory engine, but nothing is journalled. Use `get_persistence_status` to confirm `mode == "durable"` before relying on durability.
-- **WAL and snapshot format**: both use JSON Lines. Each write is fsynced to disk. There are no size limits per clause or per journal file.
+- **Persistence formats** — the WAL uses JSON Lines and snapshots use Prolog source. Each write is fsynced to disk. There are no size limits per clause or per journal file.
 - WAL replay is mutation-ordered and append-only. Do not edit the WAL file by hand; truncate via a `save_snapshot` followed by WAL roll-over instead.
-- **Snapshot restoration** uses wipe-before-reload semantics: `restore_snapshot` calls `resetUserKnowledge` to clear the engine before loading the snapshot, then replays WAL entries written after that snapshot was taken. This prevents duplicate facts from accumulating during restore.
+- `restore_snapshot` calls `PersistenceManager.restoreSnapshot`, which clears the selected engine with `resetUserKnowledge` before loading the snapshot. Startup recovery calls `PersistenceManager.restore` and replays the journal.
 - **Breaking persistence format**: if upgrading from a version that used the previous text-based WAL/snapshot format, delete `.zpm/data/` before starting the server. Old data is not compatible with the JSON Lines format.
-- All write tools (`remember_fact`, `forget_fact`, `update_fact`, `upsert_fact`, `assume_fact`, `define_rule`, `clear_context`, `retract_assumption`, `retract_assumptions`) journal automatically — handlers do not need to call the persistence layer themselves.
-- All mutation tools use two-phase commit: the WAL entry is written and fsynced before the engine mutation executes.
+- Clause mutations journal through the target memory's persistence manager. `clear_context` journals its `retractall` entry after the engine call.
 
 ## Project discovery (`src/project.zig`)
 
@@ -59,20 +59,18 @@ Rejected alternatives include serialising the full knowledge base on every write
 - `discover(allocator, cwd)` walks up from `cwd`, stopping at a directory that contains `.zpm/`. The walk is bounded to the starting filesystem device; it will not cross mount points into a sibling project.
 - Missing `.zpm/` → `ProjectError.NotFound` → the server exits 1 with a hint to run `zpm init`.
 - `initProject(cwd)` creates `.zpm/`, `.zpm/kb/default/`, `.zpm/data/`, `.zpm/mounts.json` (initial contents: `[{"name":"default","scope":"project","mode":"rw"}]`), and `.zpm/.gitignore` (contents: `data/`). It returns `ProjectError.AlreadyInitialized` if `.zpm/` already exists — the CLI treats this as a soft success (exit 0, idempotent).
-- `kbDirFor(name)` resolves the per-segment KB directory `.zpm/kb/<name>/`. `loadKnowledgeBase(allocator, kb_dir, engine, module)` iterates that directory, loading every `*.pl` into the named Prolog module. Individual load failures are logged to stderr; the server keeps loading the remaining files.
+- `loadKnowledgeBase` loads default knowledge during bootstrap. The registry loads each named segment's `knowledge.pl` as part of its mount.
 
-**Ordering at startup:** discover → `bootstrap.loadManifest(.zpm/mounts.json)` (auto-creates `default` on first boot) → `Engine.init` → `MemoryRegistry.init(engine)` → for each segment in the manifest: `PersistenceManager.init(data_path, kb_dir)` + `loadKnowledgeBase(kb_dir, module)` + `PersistenceManager.restore(engine, module)` (snapshot + WAL replay) → MCP dispatch loop.
+**Ordering at startup** — discover project → initialize the default engine → load default knowledge and recover persistence → read or discover the mount manifest → register `default` with `mountShared` and open each named memory with `mount` → dispatch tools.
 
-## Segmented memory (F021 + F022)
+## ADR 0006 Per-segment engines
 
-The engine hosts one or more **named segments**, each implemented as a Prolog module with its own persistence:
+Trealla can route module-qualified retractions to `user`, so isolation relies on separate interpreters. `MemoryRegistry.mount` creates an engine, loads the segment's base file, and recovers its persistence. `MemoryEntry.owns_engine` controls teardown. `mountShared` registers `default` against the bootstrap-owned engine without taking ownership.
 
-- `src/memory/registry.zig` owns the mount table. Each entry records the segment name, mode (`rw`/`ro`), scope (`project`/`global`), the `PersistenceManager` handle, and the Prolog module identifier. Lookup by name returns the segment context; missing names produce `ExecutionFailed` at the tool layer.
-- `src/mounts/manifest.zig` serialises the mount table to `.zpm/mounts.json` and reads it on bootstrap. The manifest is the source of truth across CLI process boundaries — mounts survive restart without re-issuing `mount_memory`.
-- **Routing.** Tool handlers read the optional `memory` parameter (or `--memory` flag on CLI). The registry resolves the name to a segment context, the handler then targets that segment's module on the engine and journals through that segment's `PersistenceManager`. Omitting the parameter routes to `default`.
-- **Read-only enforcement.** When a write tool targets a `ro`-mounted segment, the registry returns an error before the engine mutation runs. The WAL is not touched.
-- **Cross-segment queries.** `Engine.query` accepts Prolog module qualification (`Module:Goal`) so a single goal can reference clauses from any mounted segment. Module names must match mounted segments; unknown modules produce a Prolog existence error captured as `ExecutionFailed`.
-- **`default` is always mounted.** It is created on first boot, cannot be unmounted, and is the implicit target for tools that omit `memory`.
+- Resolve reads with `context.getEngineForMemory`. Use `context.resolveWritableMemory` for clause mutations and use the returned `mem.engine` and `mem.pm` together. The resolver rejects unmounted and read-only named memories before mutation. Keep clause strings unqualified and use `wal.nowSeconds()` for journal timestamps.
+- Resolve a snapshot's engine and persistence manager using the same memory name, with `getEngineForMemory` and `resolvePersistenceManager`. Both helpers use the bootstrap context for `default`.
+- Route top-level queries at the tool boundary with `context.routeGoalByModule`. For `find_predicate_references` with `memory: __all__` and for cross-memory rename propagation, visit each selected engine explicitly. See [query routing and rule constraints](memory-segments.md#cross-memory-queries).
+- Verify isolation with the same predicate in `default` and a named segment. Use the existing `clear_context` regression in `tests/functional_mcp_server_test.sh` and the engine tests in `src/prolog/engine.zig`.
 
 ## zig-cli command registration
 
@@ -96,48 +94,26 @@ src/cli/output.zig           text/JSON rendering and result exit status
 src/cli/bootstrap.zig        discovers project, starts Engine, loads mounted
                              segments and initializes per-segment persistence
 src/cli/memory.zig           `memory create|mount|unmount|list` subcommand group
-src/project.zig              .zpm/ discovery, init, per-segment kb dir resolution,
-                             *.pl auto-load into a named Prolog module
-src/memory/registry.zig      named-segment mount table; routes tool calls to the
-                             correct module + PersistenceManager; enforces ro mode
+src/project.zig              .zpm/ discovery, init, kb dir resolution, default base load
+src/memory/registry.zig      mount table and named-engine lifecycle
 src/mounts/manifest.zig      .zpm/mounts.json serialisation; survives process exit
-src/tools/context.zig        engine + memory-registry singleton
+src/tools/context.zig        default engine, registry and tool routing
 src/tools/*.zig              MCP tool handlers; read optional `memory` arg, route
                              writes via Engine + per-segment persistence manager
 src/tools/{create,mount,    memory-management tool handlers
   unmount,list}_memory.zig
-src/persistence/manager.zig  lifecycle, degraded-mode detection, per-segment
-                             paths (data/<name>.wal for WAL, kb/<name>/ for snapshots)
+src/persistence/manager.zig  WAL and snapshot lifecycle, degraded-mode detection
 src/persistence/wal.zig      append-only journal (JSON Lines, fsync per write);
                              replay from a sequence number
-src/persistence/snapshot.zig snapshot serialisation and restoration (JSON Lines);
-                             restore uses resetUserKnowledge (wipe-before-reload)
+src/persistence/snapshot.zig Prolog snapshot serialization and discovery
 src/tools/term_utils.zig     shared Prolog term parsing for tools + persistence
-src/prolog/engine.zig        public Zig API; module-qualified queries for cross-
-                             memory reads; only layer MCP handlers may call
+src/prolog/engine.zig        public Zig API for a single Trealla interpreter
 src/prolog/ffi.zig           extern "C" declarations matching Trealla exports
 src/prolog/capture.zig       stdout redirection and JSON output parsing for queries
   -> trealla-prolog submodule  actual Prolog machine (C library)
 ```
 
 Keep Prolog-specific concerns inside `engine.zig` and below. MCP handlers should not know which Prolog implementation backs the engine. The persistence layer treats Prolog terms as opaque payloads — it never inspects them.
-
-## Engine singleton (context.zig)
-
-`src/tools/context.zig` exposes two functions:
-
-- `setEngine(engine: *Engine) void` — called by `src/cli/bootstrap.zig` after `Engine.init`.
-- `getEngine() *Engine` — called by each tool handler to retrieve the shared instance.
-
-**Invariants:**
-
-- `setEngine` must be called before any tool handler runs. Calling `getEngine` before `setEngine` is a programming error (the implementation asserts non-null).
-- There is exactly one engine per process. Do not call `setEngine` more than once; the previous engine would leak.
-- Thread safety: the engine is not re-entrant. MCP over STDIO is inherently single-client, so concurrent calls do not arise in practice. If concurrency is ever introduced, add external synchronization before relaxing this invariant.
-
-**Motivation:** Tool handlers are separate compilation units (`src/tools/*.zig`) and cannot import `src/main.zig`. The singleton in `context.zig` provides a dependency-injection point without requiring a global import cycle.
-
-**Memory registry handle.** `context.zig` also carries a reference to the `MemoryRegistry` instance. Write-path handlers resolve the optional `memory` argument through the registry to obtain the target segment's module name and `PersistenceManager`, then journal each mutation against that segment. The registry is set once at startup, never re-assigned, and not safe for concurrent use.
 
 ## Versioning and evolution
 

@@ -1,16 +1,16 @@
 # Memory Segments
 
-Named, isolated knowledge segments backed by Prolog modules. Each segment has its own WAL journal, snapshot files, and on-disk directory under `.zpm/kb/<name>/`. Segments are mounted into the running engine and can be queried independently or jointly via module qualification.
+Each mounted memory has an isolated Prolog engine and its own persistence. Store unqualified clauses in the segment's `knowledge.pl`. Put rules and the facts they depend on in the same segment.
 
 ## Concepts
 
 | Term | Meaning |
 |------|---------|
-| Segment | A named Prolog module with isolated state and persistence. |
+| Segment | A named knowledge base with isolated state and persistence. |
 | `default` | Always-present segment, created on first boot, cannot be unmounted. |
 | Scope | `project` (per-`.zpm/`) or `global` (shared across projects). |
 | Mode | `rw` (read-write, default) or `ro` (read-only). |
-| Mount | Loading a segment into the running engine. |
+| Mount | Loading a segment and making its engine addressable. |
 | Manifest | `.zpm/mounts.json` — mount list persisted across CLI invocations. |
 
 ## Directory layout
@@ -20,16 +20,17 @@ Named, isolated knowledge segments backed by Prolog modules. Each segment has it
   kb/
     default/         # default segment (auto-created on first boot)
       knowledge.pl
-      <snapshot>.snap
+      <snapshot>.pl
     <name>/          # one directory per mounted segment
       knowledge.pl
-      <snapshot>.snap
+      journal.wal
+      <snapshot>.pl
   data/
-    <name>.wal       # one WAL file per segment
+    journal.wal      # default WAL
   mounts.json        # mount manifest (auto-discovered on first boot)
 ```
 
-The pre-F021 flat `.zpm/kb/` layout is no longer supported. Existing knowledge bases must be re-initialized into the per-segment layout.
+Place knowledge bases from the old flat `.zpm/kb/` layout in segment directories. For named segments, put the base clauses in `knowledge.pl` and omit segment-level `:- module(...)` directives. Global memories live under `$XDG_DATA_HOME/zpm/kb/<name>/` or `~/.local/share/zpm/kb/<name>/` when `XDG_DATA_HOME` is unset.
 
 ## Lifecycle
 
@@ -40,9 +41,9 @@ create  → mount  → use (with --memory)  → unmount (optional)
                       via mounts.json
 ```
 
-1. **create** — provisions `.zpm/kb/<name>/knowledge.pl` and the segment directory. Does not load the segment into the engine.
+1. **create** — provisions `.zpm/kb/<name>/knowledge.pl` and the segment directory. Mount the segment before use.
 2. **mount** — loads the segment, registers it in the manifest, and makes it addressable via `--memory <name>` or the `memory` MCP parameter.
-3. **use** — every read/write tool accepts an optional `--memory` flag (CLI) or `memory` parameter (MCP). Omitting it targets `default`.
+3. **use** — pass `--memory` (CLI) or `memory` (MCP) to memory-aware tools. Omitting it usually targets `default`. See query routing below.
 4. **unmount** — flushes the WAL, unloads the segment, and removes it from the manifest. Unmounting `default` is rejected.
 
 ## Auto-mount on boot
@@ -74,7 +75,6 @@ zpm memory list
 
 # Mount read-only — writes return an error, reads succeed
 zpm memory create --name reference_corpus
-zpm memory unmount --name reference_corpus
 zpm memory mount --name reference_corpus --mode ro
 zpm remember-fact --fact 'x(1)' --memory reference_corpus
 # Exits 1 and prints ERROR: Memory is read-only
@@ -82,7 +82,7 @@ zpm remember-fact --fact 'x(1)' --memory reference_corpus
 
 ## Cross-memory queries
 
-Use Prolog module qualification (`Module:Goal`) to address a mounted segment from the default query context. Run these calls after the CLI usage example.
+Run these examples after the CLI usage example. With `memory` omitted or set to `default`, `query_logic` strips a leading `segment:` selector when it matches a mounted segment and executes the rest of the goal in that segment. An unrecognized prefix is passed through to the default engine as Prolog syntax. With an explicit non-default `memory`, pass a bare goal.
 
 ```sh
 zpm remember-fact --fact 'owner(api,platform)'
@@ -91,11 +91,29 @@ zpm query-logic --goal 'default:owner(X,Team)'
 zpm memory unmount --name design_decisions
 ```
 
-Cross-memory queries are read-only by construction (writes always target a single `--memory` target).
+Each query runs in one engine. Fetch from each memory separately and combine results in the caller when a rule body or conjunction needs facts from multiple memories. Rename propagation and all-memory reference search iterate the mounted engines.
+
+## Clear one segment
+
+Run in a fresh project initialized with `zpm init`.
+
+```sh
+zpm memory create --name clear_demo
+zpm memory mount --name clear_demo
+zpm remember-fact --fact 'clear_demo_fact(default_value)'
+zpm remember-fact --fact 'clear_demo_fact(segment_value)' --memory clear_demo
+zpm clear-context --category 'clear_demo_fact(_)' --memory clear_demo
+zpm query-logic --goal 'clear_demo_fact(X)' --memory clear_demo
+# => []
+zpm query-logic --goal 'clear_demo_fact(X)' --memory default
+# => [{"X":"default_value"}]
+```
+
+See the [`clear_context` MCP request](mcp-tools.md#clear_context) and the [named snapshot commands](cli.md#segment-snapshots).
 
 ## MCP tools
 
-Four new tools manage segments; all 20 existing knowledge/reasoning tools accept an optional `memory` parameter.
+Four tools manage segments. See [MCP memory arguments](mcp-tools.md#memory-parameter) for selecting a segment in other tools.
 
 ### `create_memory`
 
@@ -153,17 +171,6 @@ Response:
 {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text",
  "text":"[{\"name\":\"default\",\"scope\":\"project\",\"mode\":\"rw\"},{\"name\":\"design_decisions\",\"scope\":\"project\",\"mode\":\"ro\"}]"}]}}
 ```
-
-## `memory` parameter on existing tools
-
-All 20 knowledge/reasoning tools (`remember_fact`, `define_rule`, `query_logic`, `forget_fact`, `clear_context`, `update_fact`, `upsert_fact`, `assume_fact`, `get_belief_status`, `get_justification`, `list_assumptions`, `retract_assumption`, `retract_assumptions`, `save_snapshot`, `restore_snapshot`, `list_snapshots`, `trace_dependency`, `explain_why`, `get_knowledge_schema`, `verify_consistency`) accept an optional `memory` field.
-
-- Type: string
-- Required: no
-- Default: `default`
-- Validation: must name a currently mounted segment
-
-Writing to a read-only segment returns `ExecutionFailed` with stderr text `memory '<name>' is read-only`. Reads against `ro` segments always succeed.
 
 ## Errors
 
