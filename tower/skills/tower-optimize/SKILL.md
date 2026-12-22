@@ -16,15 +16,22 @@ formatting, language-server, and debugging configuration. Identify languages, wo
 boundaries, generated/vendor directories, and the workflow the user wants to improve.
 Use targeted inspection rather than reading the entire repository.
 
-Inspect `.tower/config.toml`, `.towerignore`, relevant MCP configuration, and the actual
-Tower tools exposed in this session. Prefer Tower for indexed project exploration when
+Inspect the effective configuration: `$XDG_CONFIG_HOME/tower/config.toml` or
+`~/.config/tower/config.toml` when present, then `.tower/config.toml`, plus `.towerignore`,
+relevant MCP configuration, and the actual Tower tools exposed in this session. Workspace
+values override user defaults; do not audit the workspace file in isolation. Prefer Tower for indexed project exploration when
 available; use filesystem reads for excluded configuration or an unavailable connection.
 Index absence does not prove disk absence. Never use one project's MCP connection to
 inspect a different checkout by passing out-of-workspace paths.
 
 Separate extension installation, discovery, configuration, tool exposure, and successful
-operation. Classify findings as verified working, available but unverified, missing,
-disabled, misconfigured, unsupported, or unknown, based on the evidence available.
+operation. When reviewing an installation, check destination precedence (`EXT_DEST` >
+`GLOBAL=1` XDG scope > local default), that the destination matches the daemon's discovery
+path, and that the daemon was restarted after replacement. Classify findings as verified
+If `tower mcp` can spawn the daemon, verify that its `--extensions-dir` is forwarded;
+an existing daemon retains its startup paths. Classify findings as verified
+working, available but unverified, missing, disabled, misconfigured, unsupported, or
+unknown, based on the evidence available.
 Do not infer missing installation from an absent tool alone.
 
 ## Match needs to compatible capabilities
@@ -38,10 +45,20 @@ from the installed runtime. Do not recommend unreleased behavior as currently us
 Consider:
 
 - Indexed search and versioned edits: workspace resolution, exclusions, freshness.
+- Dependency search: explicit bounded roots, opt-in search scope, confinement, and read-only
+  dependency locators.
 - AST: supported languages and repeated structural exploration or symbol editing.
-- LSP: definitions, references, diagnostics, rename, and supported semantic queries.
+- LSP: definitions, references, capability-selected push/pull diagnostics, rename, and supported
+  semantic queries. If a finite host budget is configured, verify the diagnostics margin and
+  handle structured `server_timeout` without assuming the sidecar died; absent budgets are
+  intentionally unlimited.
 - Lint: reuse project commands and supported structured output for checks/fixes.
 - Formatting: reuse project conventions and check automatic formatting side effects.
+- Optional shell execution: inspect `[shell]`, the named allowlist, workspace containment,
+  output limits, and process cleanup before recommending `tower_run_command`.
+- Agent memory: inspect the validated `[agent_memory]` policy and readiness, then verify that the
+  precedence-selected `agent_memory` manifest declares `agent_memory_storage`; preserve the
+  project namespace when recommending a local override or `tower_memory_*` tools.
 - Debugging: DAP for runtime evidence; record/replay only for a relevant problem and
   a compatible host with the necessary dependencies.
 

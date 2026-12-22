@@ -11,7 +11,9 @@ max_traces = 20
 ttl_secs = 86400
 ```
 
-Trace directory stays inside workspace; retention/timeouts positive; omit TTL for no expiry.
+Trace directory stays inside workspace. `record_timeout_secs` is optional and must be positive when
+present; omit it for no Tower-controlled recording deadline. Retention values remain positive;
+omit TTL for no expiry.
 rr tools are absent without this config. Host support is checked at recording: rr, Linux,
 CPU, perf. `recordable:false` with `rr_unsupported` ends the replay workflow;
 configuration does not prove host support. Kernel/perf changes are outside this workflow.
@@ -43,6 +45,12 @@ Use ordinary stopped-session inspection. `tower_debug_step_back`: `session_id`, 
 `tower_debug_watchpoint`: expression/address, `kind:"write"`, `enabled:true`;
 `tower_debug_reverse_continue` runs backward to a stop. Live sessions → `reverse_unsupported`.
 Session timeout/cleanup rules: [debugging](debugging.md).
+
+Replay sessions may be backed by rr. Start replay only after Tower stages and validates the
+recording; a failed stage must not publish a trace. rr retains the target's exit code and
+diagnostic output, and reverse stepping is available only when the adapter advertises it.
+Launch/replay state is based on adapter-observed stops, so a replay that starts running must not
+be reported as stopped until an actual stop event arrives.
 
 ## Traces
 

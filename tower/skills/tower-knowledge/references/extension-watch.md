@@ -58,20 +58,14 @@ restart_attempt_limit = 3
 retries. With `dedicated_workspace = false`, the watcher keeps the validated
 artifact and prints manual activation guidance instead of restarting the daemon.
 
-The watcher coordinates with daemon readiness and active dispatch counts. It
+The watcher coordinates with staged daemon and extension readiness and active dispatch counts. It
 does not disrupt in-flight tool calls; if safety checks or bounded recovery fail,
 the previous active artifact remains in service and the candidate remains staged
-for manual handling.
+for manual handling. Ignored or untracked filesystem events are not published or staged for index
+updates. On shutdown, stop the callback loop before producing further filesystem activity.
 
 ## Linked packages
 
-For a package already built elsewhere, configure its canonical package root under
-`[extensions]` and restart the daemon for discovery:
-
-```toml
-[extensions]
-linked = ["/path/to/external-extension"]
-```
-
-Use `extension watch` for repeated local rebuilds. Use `extension check` to
-validate a package without launching its executable.
+For scaffolding, static validation, linking, canonical persistence, and startup discovery, see
+[external extension development](extension-development.md). Use `extension watch` for repeated
+local rebuilds and `extension check` to validate a package without launching its executable.

@@ -19,6 +19,17 @@ recomputes against current content, so preview reserves nothing. Each mutating s
 span needs a matching `base_hash`; overlapping spans reject that file's batch.
 Inspect `per_file`, skipped edits, and `cas_conflict`; resolve/preview again after conflict.
 Writes are atomic **per file**, with no cross-file rollback; global replacement and LSP
-rename can partially succeed across files. LSP rename may return structured unsupported/error
-payloads before host writes; inspect `code`, `outcome`, and `per_file[*].error`.
+symbol rename can partially succeed across files. Workspace path rename validates the
+native move plan before applying it and preserves VFS identity. Inspect structured path
+rename failures and sanitized error fields; see [path rename](path-rename.md).
+LSP rename may return structured unsupported/error payloads before host writes; inspect
+`code`, `outcome`, and `per_file[*].error`.
+
+`tower_safe_delete_symbol` is stricter than ordinary semantic edits: it validates the complete
+declaration-removal and reference-cleanup plan, including all files and resolve-time hashes,
+before the first write. It fails closed for incomplete, stale, overlapping, malformed, or
+workspace-external cleanup. A later filesystem or persistence failure can still report
+`partial_commit`; inspect per-file outcomes and `status` before retrying. See
+[safe delete](safe-delete.md).
+
 Tool-specific contracts: [semantic tools](semantic-tools.md).
