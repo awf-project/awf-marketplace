@@ -24,9 +24,11 @@ Each mounted memory has an isolated Prolog engine and its own persistence. Store
     <name>/          # one directory per mounted segment
       knowledge.pl
       journal.wal
+      journal.lock
       <snapshot>.pl
   data/
     journal.wal      # default WAL
+    journal.lock     # default WAL lock
   mounts.json        # mount manifest (auto-discovered on first boot)
 ```
 

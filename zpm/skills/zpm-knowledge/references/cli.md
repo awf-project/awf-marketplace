@@ -25,7 +25,7 @@ Run `zpm --help` to discover available subcommands. See [exit codes](#exit-codes
 
 Each tool invocation discovers the nearest ancestor `.zpm/` (starting in the working directory), loads mounted knowledge and starts the engine before dispatch.
 
-**Serialize access.** Stop `zpm serve` before invoking tools against the same project. Concurrent writers can corrupt the journal. Even separate segments share the mount manifest.
+Coordinate concurrent sessions that change the shared mount manifest or checkpoint the same segment. Each process has its own in-memory engine. For WAL concurrency and recovery, see [WAL locking and recovery](architecture.md#wal-locking-and-recovery).
 
 ### Argument convention
 
@@ -165,8 +165,33 @@ Failure modes:
 
 - No `.zpm/` found in the ancestry → exits 1 with `error: no project directory found` / `hint: run 'zpm init'`.
 - `.zpm/data/` exists but is not writable → server starts in **degraded mode** (in-memory only, no WAL / snapshots). Verify with `get_persistence_status` (`mode == "degraded"`).
+- For journal or restore warnings on stderr, see [WAL locking and recovery](architecture.md#wal-locking-and-recovery).
 - `.pl` files that fail to load are logged to stderr; the server continues with the remaining files and segments.
 - A segment listed in `mounts.json` whose directory no longer exists is logged and skipped; other segments continue to mount.
+
+### Verify torn-tail recovery
+
+Run this CI step with Bash, ZPM, and jq on PATH. It writes a partial record to a disposable project's WAL.
+
+```yaml
+steps:
+  - name: Recover a torn WAL tail
+    shell: bash
+    run: |
+      set -euo pipefail
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"' EXIT
+      cd "$work"
+      zpm init
+      zpm remember-fact --fact 'wal_probe(kept)'
+      wal=.zpm/data/journal.wal
+      good_bytes=$(wc -c < "$wal")
+      printf '%s' '{"op":' >> "$wal"
+      zpm serve </dev/null >/dev/null
+      test "$(wc -c < "$wal")" -eq "$good_bytes"
+      zpm query-logic --goal 'wal_probe(X)' --format json |
+        jq -er '.[0] | fromjson | .[].X | select(. == "kept")'
+```
 
 ## Exit codes
 
@@ -187,7 +212,7 @@ Use `zpm upgrade --channel stable --dry-run` to preview a stable upgrade. The ch
 
 ## MCP client configuration
 
-All MCP clients must pass the `serve` subcommand in their invocation. The binary alone does not start the MCP server.
+Pass the `serve` subcommand in MCP client configurations. Use an absolute binary path if `zpm` is absent from the client's PATH.
 
 **Claude Code (`~/.claude.json` or project `.mcp.json`):**
 
@@ -195,7 +220,7 @@ All MCP clients must pass the `serve` subcommand in their invocation. The binary
 {
   "mcpServers": {
     "zpm": {
-      "command": "/path/to/zpm",
+      "command": "zpm",
       "args": ["serve"]
     }
   }
@@ -208,7 +233,7 @@ All MCP clients must pass the `serve` subcommand in their invocation. The binary
 {
   "mcpServers": {
     "zpm": {
-      "command": "/path/to/zpm",
+      "command": "zpm",
       "args": ["serve"]
     }
   }
@@ -218,7 +243,7 @@ All MCP clients must pass the `serve` subcommand in their invocation. The binary
 **Generic MCP client:**
 
 ```sh
-/path/to/zpm serve
+zpm serve
 ```
 
 The process communicates exclusively over stdin/stdout. No TCP port is opened.
