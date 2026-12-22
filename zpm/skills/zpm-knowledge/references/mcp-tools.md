@@ -54,7 +54,7 @@ The response lists all registered tools with their input schemas.
 | `trace_dependency` | no | Traverse transitive dependencies via `path/2` rules; returns reachable node names |
 | `verify_consistency` | no | Query all `integrity_violation/N` predicates; returns constraint breaches as JSON |
 | `explain_why` | no | Reconstruct the proof chain for a fact via `clause/2`; returns a nested proof tree |
-| `get_knowledge_schema` | no | Introspect the knowledge base; returns all user-defined predicates with arity and clause type |
+| `get_knowledge_schema` | no | Introspect the selected memory; returns all user-defined predicates with arity and clause type |
 | `forget_fact` | yes | Retract the first matching fact from the knowledge base; single-retract semantics |
 | `clear_context` | yes | Retract matching facts in one memory |
 | `update_fact` | yes | Atomic retract+assert; replaces `old_fact` with `new_fact`; returns `ExecutionFailed` if old fact absent |
@@ -68,6 +68,7 @@ The response lists all registered tools with their input schemas.
 | `save_snapshot` | yes | Create a named point-in-time snapshot of the knowledge base |
 | `restore_snapshot` | yes | Replace the selected memory with a named snapshot |
 | `list_snapshots` | no | List all available snapshots with metadata |
+| `get_kb_overview` | no | Summarize predicates, assumptions, snapshots, mounts and persistence |
 | `get_persistence_status` | no | Query journal size, last snapshot name, and operational mode (durable / degraded) |
 | `create_memory` | yes | Provision a new on-disk memory segment (`.zpm/kb/<name>/`); does not mount |
 | `mount_memory` | yes | Mount a segment (`rw` or `ro`) with its own engine |
@@ -84,7 +85,9 @@ Pass `memory` to select the target for memory-aware tools.
 |-------|------|----------|-------------|
 | `memory` | string | no | Name of a mounted segment to target. Default: `default`. |
 
-- The named segment must already be mounted (see `mount_memory`). Targeting an unmounted segment returns `ExecutionFailed`.
+Check `tools/list` for the optional string `memory` property. It covers clause and assumption mutations, reads (`query_logic`, `explain_why`, `trace_dependency`, `verify_consistency`, `get_knowledge_schema`, `get_belief_status`, `get_justification`, `list_assumptions`), and snapshots (`save_snapshot`, `restore_snapshot`, `list_snapshots`). Use `get_knowledge_schema` for scoped schema discovery. `get_kb_overview` has no selector because it combines knowledge inventory with global information. `echo` and `get_persistence_status` also have no selector.
+
+- Confirm names with `list_memories`. Most tools error on an unmounted selector. See [query errors](#query_logic), [schema discovery](#get_knowledge_schema), and the [snapshot listing fallback](#list_snapshots).
 - Writes to a `ro`-mounted segment return `ExecutionFailed` with stderr text `memory '<name>' is read-only`.
 - For top-level query selectors, see [cross-memory queries](memory-segments.md#cross-memory-queries).
 
@@ -103,7 +106,7 @@ Pass `memory` to select the target for memory-aware tools.
 }
 ```
 
-Full lifecycle and CLI parity: `memory-segments.md`.
+See [mount lifecycle](memory-segments.md#lifecycle) and [CLI arguments](cli.md#argument-convention).
 
 ## Echo
 
@@ -387,6 +390,10 @@ Execute a Prolog goal in one memory engine. Returns all solutions as a JSON arra
     "goal": {
       "type": "string",
       "description": "A Prolog goal to execute, without trailing period (e.g. \"mortal(X)\")"
+    },
+    "memory": {
+      "type": "string",
+      "description": "Mounted segment name. Defaults to default."
     }
   },
   "required": ["goal"]
@@ -479,7 +486,9 @@ Each object in the array maps variable names to their bound values.
 }
 ```
 
-### Response (Error — engine unavailable)
+### Response (Error — unmounted memory or engine unavailable)
+
+An explicit unmounted selector reports `Memory not mounted: <name>`. An unavailable default engine can return `ExecutionFailed`.
 
 ```json
 {
@@ -499,11 +508,11 @@ Each object in the array maps variable names to their bound values.
 
 ## trace_dependency
 
-Traverse all nodes reachable from a start node using `path/2` rules already asserted in the knowledge base. Returns a JSON array of dependency names (strings). Read-only and idempotent.
+Find transitive dependents of a reference node using `path/2` in the selected memory. Returns a JSON array of dependency names (strings). Read-only and idempotent.
 
 **Annotations**: read-only, idempotent, non-destructive.
 
-`path/2` rules must be present in the knowledge base before calling this tool. Assert them with `define_rule` (e.g. `path(a, b)`, `path(b, c)`) or load them from a file via the engine API. The tool queries `path(Start, X)` and collects all solutions for `X`.
+`path/2` rules must be present in the knowledge base before calling this tool. Put the reference node in the second argument. For example, `path(b,a)` and `path(c,a)` make `b` and `c` available when the tool queries `path(X,a)`.
 
 ### Input Schema
 
@@ -511,16 +520,20 @@ Traverse all nodes reachable from a start node using `path/2` rules already asse
 {
   "type": "object",
   "properties": {
-    "start": {
+    "start_node": {
       "type": "string",
-      "description": "The start node atom (e.g. \"a\")"
+      "description": "Reference atom to trace via path(X, StartNode)."
+    },
+    "memory": {
+      "type": "string",
+      "description": "Mounted segment name. Defaults to default."
     }
   },
-  "required": ["start"]
+  "required": ["start_node"]
 }
 ```
 
-- `start` must be non-null and non-empty.
+- `start_node` must be non-null and non-empty.
 - `path/2` rules must be loaded before calling; an empty graph returns `[]`, not an error.
 
 ### Request
@@ -533,7 +546,7 @@ Traverse all nodes reachable from a start node using `path/2` rules already asse
   "params": {
     "name": "trace_dependency",
     "arguments": {
-      "start": "a"
+      "start_node": "a"
     }
   }
 }
@@ -595,7 +608,7 @@ Traverse all nodes reachable from a start node using `path/2` rules already asse
 
 Queries all `integrity_violation/N` predicates loaded in the knowledge base and returns every constraint breach as a structured JSON object. An empty violations array means no constraints are violated; this is not an error.
 
-Accepts an optional `domain` argument to scope the check. If omitted, all integrity violations in the knowledge base are checked. Handles null args and engine-unavailable paths explicitly.
+Accepts an optional `scope` argument to scope the check. If omitted, all integrity violations in the knowledge base are checked. Handles null args and engine-unavailable paths explicitly.
 
 ### Input Schema
 
@@ -603,9 +616,13 @@ Accepts an optional `domain` argument to scope the check. If omitted, all integr
 {
   "type": "object",
   "properties": {
-    "domain": {
+    "scope": {
       "type": "string",
-      "description": "Optional domain to scope the consistency check."
+      "description": "Optional scope pattern for filtering violation predicates."
+    },
+    "memory": {
+      "type": "string",
+      "description": "Mounted segment name. Defaults to default."
     }
   },
   "required": []
@@ -697,6 +714,10 @@ Returns an empty `proof` array when the fact cannot be proven (no matching claus
     "max_depth": {
       "type": "integer",
       "description": "Optional maximum recursion depth for proof tree traversal."
+    },
+    "memory": {
+      "type": "string",
+      "description": "Mounted segment name. Defaults to default."
     }
   },
   "required": ["fact"]
@@ -771,7 +792,7 @@ Returns an empty `proof` array when the fact cannot be proven (no matching claus
 
 ## get_knowledge_schema
 
-Introspects the knowledge base by querying `current_predicate/1`. For each predicate, counts fact and rule clauses via `clause/2` to determine whether the predicate is defined by facts only, rules only, or both. Built-ins and predicates with unsafe atom names are filtered from results.
+Introspects the selected memory by querying `current_predicate/1`. For each predicate, counts fact and rule clauses via `clause/2` to determine whether the predicate is defined by facts only, rules only, or both. Built-ins and predicates with unsafe atom names are filtered from results.
 
 ### Input Schema
 
@@ -779,27 +800,26 @@ Introspects the knowledge base by querying `current_predicate/1`. For each predi
 {
   "type": "object",
   "properties": {
-    "domain": {
-      "type": ["string", "null"],
-      "description": "Optional prefix to filter predicate names. Null returns all user-defined predicates."
+    "memory": {
+      "type": "string",
+      "description": "Mounted segment name. Defaults to default."
     }
-  },
-  "required": []
+  }
 }
 ```
 
 ### Request
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 13,
-  "method": "tools/call",
-  "params": {
-    "name": "get_knowledge_schema",
-    "arguments": {}
-  }
-}
+Send as JSON over MCP after mounting and populating `feature_auth` in the server’s project. Use the setup commands from the [CLI recipe](cli.md#discover-a-segments-schema). Pass `{}` as arguments to inspect `default`. An unmounted selector reports `Prolog engine is not initialized`.
+
+```yaml
+jsonrpc: "2.0"
+id: 13
+method: tools/call
+params:
+  name: get_knowledge_schema
+  arguments:
+    memory: feature_auth
 ```
 
 ### Response (Success — predicates found)
@@ -812,7 +832,7 @@ Introspects the knowledge base by querying `current_predicate/1`. For each predi
     "content": [
       {
         "type": "text",
-        "text": "{\"predicates\":[{\"name\":\"human\",\"arity\":1,\"type\":\"fact\"},{\"name\":\"mortal\",\"arity\":1,\"type\":\"rule\"},{\"name\":\"path\",\"arity\":2,\"type\":\"both\"}],\"total\":3}"
+        "text": "{\"predicates\":[{\"name\":\"auth_owner\",\"arity\":2,\"type\":\"fact\",\"count\":1}],\"total\":1}"
       }
     ]
   }
@@ -1289,9 +1309,10 @@ Query whether a belief is currently supported and which assumptions justify it.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `belief` | string | yes | Prolog fact to query (no trailing `.`) |
+| `fact` | string | yes | Prolog fact to query (no trailing `.`) |
+| `memory` | string | no | [Mounted segment](#memory-parameter) |
 
-- `belief` must be non-null and non-empty.
+- `fact` must be non-null and non-empty.
 - Returns supported state based on current justification records; retracting an assumption may change the result.
 
 ### Request
@@ -1303,7 +1324,7 @@ Query whether a belief is currently supported and which assumptions justify it.
   "method": "tools/call",
   "params": {
     "name": "get_belief_status",
-    "arguments": { "belief": "flies(tweety)" }
+    "arguments": { "fact": "flies(tweety)" }
   }
 }
 ```
@@ -1369,6 +1390,7 @@ List all facts currently supported by a given named assumption.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `assumption` | string | yes | Name of the assumption to query |
+| `memory` | string | no | [Mounted segment](#memory-parameter) |
 
 - `assumption` must be non-null and non-empty.
 - Returns an empty array when no facts are currently under the named assumption.
@@ -1445,7 +1467,9 @@ Enumerate all active assumptions and the facts each one supports.
 
 ### Input Schema
 
-No required arguments. Pass an empty arguments object.
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `memory` | string | no | [Mounted segment](#memory-parameter) |
 
 ### Request
 
@@ -1828,20 +1852,22 @@ Enumerate all snapshots known to the persistence layer with their metadata. Read
 
 ### Input Schema
 
-No arguments. Pass an empty object `{}`.
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `memory` | string | no | [Mounted segment](#memory-parameter) |
 
 ### Request
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 26,
-  "method": "tools/call",
-  "params": {
-    "name": "list_snapshots",
-    "arguments": {}
-  }
-}
+Send as JSON over MCP after [saving the named checkpoint](#save_snapshot).
+
+```yaml
+jsonrpc: "2.0"
+id: 26
+method: tools/call
+params:
+  name: list_snapshots
+  arguments:
+    memory: feature_auth
 ```
 
 ### Response (Success — snapshots found)
@@ -1854,7 +1880,7 @@ No arguments. Pass an empty object `{}`.
     "content": [
       {
         "type": "text",
-        "text": "[{\"name\":\"before_migration\",\"sequence\":42,\"created_at\":\"2026-04-18T10:14:22Z\"}]"
+        "text": "Snapshots: [auth_checkpoint.pl, knowledge.pl]"
       }
     ]
   }
@@ -1871,7 +1897,7 @@ No arguments. Pass an empty object `{}`.
     "content": [
       {
         "type": "text",
-        "text": "[]"
+        "text": "Snapshots: []"
       }
     ]
   }
@@ -2214,20 +2240,20 @@ echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"query_logi
 # => [{"X":"socrates"}]
 
 # 5. Assert path/2 facts for dependency tracing
-echo '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"remember_fact","arguments":{"fact":"path(a,b)"}}}' \
+echo '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"remember_fact","arguments":{"fact":"path(b,a)"}}}' \
   | ./zpm serve
-echo '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"remember_fact","arguments":{"fact":"path(b,c)"}}}' \
+echo '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"remember_fact","arguments":{"fact":"path(c,a)"}}}' \
   | ./zpm serve
 
 # 6. Trace dependencies from "a"
-echo '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"trace_dependency","arguments":{"start":"a"}}}' \
+echo '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"trace_dependency","arguments":{"start_node":"a"}}}' \
   | ./zpm serve
 # => ["b","c"]
 ```
 
 ## Error Response Shape
 
-All errors use the same shape: an `isError: true` field on the content item, not a JSON-RPC `error` object. This follows the MCP content-level error convention.
+For tool execution errors, check `result.isError` and read the text content. Clients may also surface the error flag on the content item.
 
 ```json
 {
