@@ -51,6 +51,7 @@ Makefile                # top-level targets
 | `release` | `zig build -Doptimize=ReleaseSafe` | optimized release binary |
 | `install` | `release`, then `install` | install `zig-out/bin/zpm` to `$(INSTALL_DIR)`; defaults to `~/.local/bin` |
 | `test` | `zig build test` | Zig unit tests, including engine, command generation and output rendering |
+| `upgrade-test` | `tests/functional_upgrade_test.sh` | run end-to-end self-upgrade tests against a local release server |
 | `functional-test-engine` | `tests/functional_prolog_engine_test.sh` | run engine scenarios end-to-end |
 | `functional-test` | MCP, upgrade and CLI test scripts | exercise MCP and CLI tools, JSON output, diagnostics and exit codes |
 

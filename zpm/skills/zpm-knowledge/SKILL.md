@@ -7,6 +7,7 @@ description: Use ZPM to query Trealla Prolog, manage facts, rules, snapshots and
 
 - For shell scripts or CI, use the [CLI](references/cli.md). Check the installed version and tool help before migrating scripts.
 - For a fresh workstation or CI runner, install the platform-native release with the POSIX installer; it detects OS/architecture, verifies SHA256, and places `zpm` in `~/.local/bin`. See [binary installation](references/install.md).
+- To update an existing release binary, use `zpm upgrade`; preview with `--dry-run` and choose `stable` or `dev` with `--channel`. See [self-upgrading](references/upgrading.md).
 - For MCP, configure the client to spawn `zpm serve` over stdio, then use the installed tool names and schemas. See [MCP client configuration](references/mcp-client-configuration.md). Names below omit client-specific prefixes.
 
 ## Query or persist knowledge
