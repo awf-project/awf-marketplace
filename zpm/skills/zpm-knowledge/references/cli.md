@@ -12,7 +12,7 @@ For a new installation, use the supported POSIX installer described in [binary i
 | `serve` | Start the MCP server (STDIO transport). Requires a discoverable `.zpm/` project. |
 | `memory create\|mount\|unmount\|list` | Manage named memory segments. See [Memory subcommand](#memory-subcommand). |
 | `upgrade` | Upgrade the ZPM binary from GitHub Releases; supports stable/dev channels and dry runs |
-| `version` | Print `zpm <version>` on stdout without opening a project |
+| `version` | Print exactly `zpm <version>` plus a newline on stdout, with no stderr output, without opening a project |
 | `<tool-name> [args]` | Invoke an MCP tool directly from the shell. See [Tool subcommands](#tool-subcommands). |
 
 ## Flags
@@ -37,6 +37,34 @@ Coordinate concurrent sessions that change the shared mount manifest or checkpoi
 - `get-kb-overview` has no `--memory` flag and summarizes the active engine. Use `--sample-size 0` for a compact inventory, or `get-knowledge-schema --memory <name>` for a segment-specific predicate inventory.
 
 For a complete named-segment example, follow the [memory lifecycle](memory-segments.md#cli-usage).
+
+### Check version and help
+
+Use `zpm version` for a script-safe installation check. On success it writes one canonical line, `zpm <version>\n`, to stdout and nothing to stderr. It flushes stdout and reports a stdout I/O failure as a command failure. `zpm version --help` exits 0 and describes the command without requiring a project.
+
+Capture stdout and stderr separately when checking the contract:
+
+```yaml
+steps:
+  - name: Verify ZPM version output and help
+    shell: bash
+    run: |
+      set -euo pipefail
+      version_stdout=$(mktemp)
+      version_stderr=$(mktemp)
+      help_stdout=$(mktemp)
+      help_stderr=$(mktemp)
+      trap 'rm -f "$version_stdout" "$version_stderr" "$help_stdout" "$help_stderr"' EXIT
+
+      zpm version >"$version_stdout" 2>"$version_stderr"
+      test "$(wc -l <"$version_stdout")" -eq 1
+      grep -Eq '^zpm [^[:space:]]+$' "$version_stdout"
+      test ! -s "$version_stderr"
+
+      zpm version --help >"$help_stdout" 2>"$help_stderr"
+      grep -F 'version' "$help_stdout"
+      test ! -s "$help_stderr"
+```
 
 ### Script a tool call
 
