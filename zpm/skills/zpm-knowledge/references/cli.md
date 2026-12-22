@@ -82,6 +82,7 @@ steps:
 | `explain-why` | no | Reconstruct proof chain via `clause/2` |
 | `get-knowledge-schema` | no | Inspect user-defined predicates in one memory |
 | `get-kb-overview` | no | Summarize predicates, assumptions, snapshots, mounts and persistence; supports `--sample-size` |
+| `find-predicate-references` | no | Locate rule, direct-fact, assumption, and optional cross-memory references to a predicate |
 | `forget-fact` | yes | Retract the first matching fact |
 | `clear-context` | yes | Retract matching facts in one memory. See [scoped bulk retraction](memory-segments.md#clear-one-segment). |
 | `update-fact` | yes | Atomic retract+assert (`old_fact` → `new_fact`) |
@@ -210,6 +211,26 @@ steps:
 ```
 
 See [MCP schema discovery](mcp-tools.md#get_knowledge_schema) for the corresponding request.
+
+## Find predicate references
+
+Use this read-only command before renaming a predicate or changing its arity. `functor` is required; pass `arity` to restrict the search. Use `--memory __all__` to aggregate mounted segments and `--include-cross-memory-refs false` to omit module-qualified references.
+
+```yaml
+steps:
+  - name: Find all task_status references
+    shell: bash
+    run: |
+      set -euo pipefail
+      zpm find-predicate-references functor=task_status arity=2 memory=__all__ --format json
+  - name: Verify the old predicate is unused after refactoring
+    shell: bash
+    run: |
+      zpm find-predicate-references functor=old_name arity=2 --format json |
+        jq -e '.[0] | fromjson | (.rules | length) == 0 and .direct_facts_count == 0 and (.facts_referenced_in_assumptions | length) == 0'
+```
+
+The command returns `target`, `memory`, `rules`, `direct_facts_count`, `facts_referenced_in_assumptions`, and `cross_memory_refs` as JSON inside the CLI result. Check the exit code before parsing output.
 
 ## Segment snapshots
 
