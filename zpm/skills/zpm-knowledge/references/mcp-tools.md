@@ -71,6 +71,7 @@ The response lists all registered tools with their input schemas. To refresh the
 | `restore_snapshot` | yes | Replace the selected memory with a named snapshot |
 | `list_snapshots` | no | List all available snapshots with metadata |
 | `get_kb_overview` | no | Summarize predicates, assumptions, snapshots, mounts and persistence |
+| [`check_kb_initialized`](initialization-diagnostic.md) | no | Diagnose whether a project's knowledge base needs initialization |
 | `get_persistence_status` | no | Query journal size, last snapshot name, and operational mode (durable / degraded) |
 | `create_memory` | yes | Provision a new on-disk memory segment (`.zpm/kb/<name>/`); does not mount |
 | `mount_memory` | yes | Mount a segment (`rw` or `ro`) with its own engine |
