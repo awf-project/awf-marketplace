@@ -98,6 +98,7 @@ steps:
 | `restore-snapshot` | yes | Restore from a named snapshot. See [segment snapshots](#segment-snapshots). |
 | `list-snapshots` | no | List available snapshots with metadata |
 | `get-persistence-status` | no | Report journal size, last snapshot, and mode |
+| [`check-kb-initialized`](initialization-diagnostic.md) | no | Choose the project initialization path without reading artifact contents |
 | `create-memory` | yes | Provision a new on-disk memory segment; does not mount |
 | `mount-memory` | yes | Mount a segment into the engine; persists to `.zpm/mounts.json` |
 | `unmount-memory` | yes | Flush WAL, unload segment, remove from manifest; cannot unmount `default` |
