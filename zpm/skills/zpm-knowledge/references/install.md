@@ -47,7 +47,7 @@ steps:
       zpm version
 ```
 
-For a pinned or audited deployment, download the release asset and `SHA256SUMS` through the same release URL, verify the selected asset with `sha256sum` or `shasum -a 256`, then move it to `~/.local/bin/zpm`. Do not bypass checksum verification.
+For a pinned or audited deployment, download the release asset and `SHA256SUMS` through the same release URL, verify the selected asset with `sha256sum` or `shasum -a 256`, then move it to `~/.local/bin/zpm`. Do not bypass checksum verification. To update an existing installation through the CLI, see [self-upgrading](upgrading.md).
 
 ## PATH and MCP clients
 

@@ -11,7 +11,7 @@ For a new installation, use the supported POSIX installer described in [binary i
 | `init` | [Initialize the project and sync MCP guidance](#init-subcommand) in the current working directory |
 | `serve` | Start the MCP server (STDIO transport). Requires a discoverable `.zpm/` project. |
 | `memory create\|mount\|unmount\|list` | Manage named memory segments. See [Memory subcommand](#memory-subcommand). |
-| `upgrade` | Upgrade the ZPM binary to the latest release |
+| `upgrade` | Upgrade the ZPM binary from GitHub Releases; supports stable/dev channels and dry runs |
 | `version` | Print `zpm <version>` on stdout without opening a project |
 | `<tool-name> [args]` | Invoke an MCP tool directly from the shell. See [Tool subcommands](#tool-subcommands). |
 
@@ -296,9 +296,18 @@ steps:
 | 0 | Explicit `--help`, successful subcommand, or server STDIO EOF |
 | 1 | Bare `zpm` (prints usage), invalid subcommand or option, missing required argument, project bootstrap failure, or tool error |
 
-## Upgrade options
+## `upgrade` subcommand
 
-Use `zpm upgrade --channel stable --dry-run` to preview a stable upgrade. The channel defaults to `stable`. Use `--channel dev` to include prereleases. The parser rejects other channel values.
+Use the [self-upgrade workflow](upgrading.md) for channel selection, checksum verification, atomic replacement, dry-run output, platform support, and troubleshooting.
+
+```sh
+zpm upgrade --dry-run
+zpm upgrade --channel dev
+```
+
+`--channel` accepts only `stable` or `dev` and defaults to `stable`. `--dry-run` performs release lookup, platform selection, and checksum resolution without downloading an install candidate or modifying the current binary.
+
+The command exits nonzero for an unknown channel, unsupported platform, network or release-manifest failure, missing checksum, checksum mismatch, or install failure. A checksum mismatch leaves the existing binary byte-identical.
 
 ## Install a release binary
 
