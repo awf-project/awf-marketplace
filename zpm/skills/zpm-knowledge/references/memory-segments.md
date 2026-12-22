@@ -93,7 +93,9 @@ zpm query-logic --goal 'default:owner(X,Team)'
 zpm memory unmount --name design_decisions
 ```
 
-Each query runs in one engine. Fetch from each memory separately and combine results in the caller when a rule body or conjunction needs facts from multiple memories. Rename propagation and all-memory reference search iterate the mounted engines.
+Each query runs in one engine. Fetch from each memory separately and combine results in the caller when a rule body or conjunction needs facts from multiple memories. Rename propagation and all-memory reference search iterate the mounted engines. A propagated rename commits all selected writable memories as one durable transaction; read-only memories are reported but never changed.
+
+Long-running servers observe a durable generation for the mounted registry. When another process commits a multi-memory rename or related durable refresh, a stale server rebuilds its mounted engines from durable state before the next tool operation. This prevents reads or subsequent writes from using an engine that predates the committed transaction.
 
 Use `find_predicate_references` with `memory: "__all__"` (or `--memory __all__`) to inspect predicate usage across mounted engines. Its `cross_memory_refs` entries identify the owning segment and module qualifier.
 

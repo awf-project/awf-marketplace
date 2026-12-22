@@ -1,14 +1,14 @@
 # Rename Predicates Safely
 
-Use `rename_predicate` to atomically rename a Prolog functor across a knowledge base. It updates matching facts, rule bodies, and TMS justifications while preserving assumption names. Use `dry_run` to inspect impact before mutation.
+Use `rename_predicate` to atomically rename a Prolog functor across one or more writable memory segments. It updates matching facts, rule heads and bodies, nested callable terms, qualified calls, and TMS justifications while preserving assumption names. Use `dry_run` to inspect impact before mutation.
 
 ## Workflow
 
-1. Run `find_predicate_references` with `memory: "__all__"` and the known `arity`.
+1. Run `find_predicate_references` with `memory: "__all__"` and the known `arity`. This uses the same deterministic predicate inventory as rename planning.
 2. Confirm the target memory is writable and the new functor/arity does not already exist.
-3. Run a dry run and inspect counts, affected rules, warnings, and read-only skips.
+3. Run a dry run and inspect counts, affected rules, cross-memory impact, warnings, and read-only skips. A dry run performs no transaction or persistence mutation.
 4. Apply the same request with `dry_run: false` or omit the field.
-5. Query the new functor and verify the old functor is gone from the target memory.
+5. Query the new functor in every affected memory and verify the old functor is gone from writable memories. If a server was already running during the rename, its next tool call refreshes stale engine state from durable storage.
 
 ## Basic rename
 
@@ -76,7 +76,7 @@ Successful results contain:
 }
 ```
 
-`dry_run: true` has the same response shape and guarantees no mutation. `affected_rule_ids` lists rewritten rule heads; textual rule diffs are not returned, so re-query those rules when needed.
+`dry_run: true` has the same response shape and guarantees no mutation. `affected_rule_ids` lists affected rule heads; textual rule diffs are not returned, so re-query those rules when needed. Reports are deterministic for the same durable state.
 
 ## Arity and TMS handling
 
@@ -110,7 +110,22 @@ zpm rename-predicate \
   --propagate_cross_memory_refs true
 ```
 
-Each changed segment appears in `cross_memory_impact.rewritten` with `memory` and `rules_updated`. Read-only segments are never modified; they appear in `skipped_readonly` with `memory`, `refs`, and reason `read-only`. The target memory itself cannot be read-only.
+The equivalent MCP request is:
+
+```yaml
+method: tools/call
+params:
+  name: rename_predicate
+  arguments:
+    old_functor: task_status
+    new_functor: feature_status
+    arity: 2
+    memory: default
+    dry_run: false
+    propagate_cross_memory_refs: true
+```
+
+Each changed segment appears in `cross_memory_impact.rewritten` with `memory` and `rules_updated`. Read-only segments are never modified; they appear in `skipped_readonly` with `memory`, `refs`, and reason `read-only`. The target memory itself cannot be read-only. Propagation is one coordinated transaction across all selected writable memories: either every planned rewrite is durable or every affected memory is restored to its prior state.
 
 ## Guardrails and errors
 
@@ -121,4 +136,4 @@ Each changed segment appears in `cross_memory_impact.rewritten` with `memory` an
 - Reject an unmounted memory or a read-only target before mutation.
 - Treat an old functor with no matching facts or rule references as a successful zero-count no-op.
 
-All mutations are atomic. A failed write or WAL flush must leave affected memories unchanged.
+All mutations are atomic. A failed write or WAL flush must leave affected memories unchanged. The coordinator records durable transaction state and compensating information under the project persistence area, so a process crash during commit is resolved during the next server bootstrap. Do not manually edit or delete transaction/WAL files while recovery is pending; restart the server and inspect the persistence status and affected predicates. Long-running servers refresh mounted engines when their observed durable generation is stale, so concurrent rename clients converge before later reads or writes.

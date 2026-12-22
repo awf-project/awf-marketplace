@@ -891,7 +891,7 @@ params:
 
 ## find_predicate_references
 
-Locate every usage of a predicate in the selected memory: rule bodies, direct facts, and TMS assumption justifications. Set `memory` to `__all__` to aggregate all mounted segments. Cross-memory references are included by default; set `include_cross_memory_refs` to `false` to omit module-qualified calls.
+Locate every usage of a predicate in the selected memory: direct facts, rule heads and bodies, nested callable terms, TMS assumption justifications, and (by default) module-qualified cross-memory calls. Set `memory` to `__all__` to aggregate all mounted segments. Cross-memory references are included by default; set `include_cross_memory_refs` to `false` to omit module-qualified calls. Rename planning and this tool use the same deterministic occurrence inventory.
 
 ### Input schema
 
@@ -948,7 +948,7 @@ The embedded `result.content[0].text` value is JSON. A missing predicate is a su
 |-------|------|---------|
 | `target` | string | Requested functor, or `functor/arity` when `arity` is provided |
 | `memory` | string | Selected segment or `__all__` |
-| `rules` | array | Rules whose bodies contain the target; each item has `head`, `body`, and owning `memory` |
+| `rules` | array | Rules containing the target in a head or body, including nested callable terms; each item has `head`, `body`, and owning `memory` |
 | `direct_facts_count` | integer | Number of matching fact clauses; aggregates segments for `__all__` |
 | `facts_referenced_in_assumptions` | array | Matching TMS facts with `assumption`, `fact`, and owning `memory` |
 | `cross_memory_refs` | array | Module-qualified references with rule fields plus owning `memory` and target `qualifier` |
@@ -1063,7 +1063,7 @@ See the [knowledge-base overview guide](knowledge-base-overview.md) for diagnost
 
 ## rename_predicate
 
-Atomically rename a Prolog functor across matching facts, rule bodies, and TMS justifications. Set `dry_run` to preview the same impact report without mutation. Qualified cross-memory references are always inspected; set `propagate_cross_memory_refs` to rewrite them in writable mounted segments.
+Atomically rename a Prolog functor across matching facts, rule heads and bodies, nested callable terms, and TMS justifications. Set `dry_run` to preview the same deterministic impact report without mutation. Qualified cross-memory references are always inspected; set `propagate_cross_memory_refs` to rewrite them in writable mounted segments.
 
 **Annotations**: write, not idempotent, destructive.
 
@@ -1157,7 +1157,7 @@ Cannot rename ISO operator: is/2
 InvalidArguments
 ```
 
-An old functor with no matching clauses is a successful zero-count no-op. A committed rename is all-or-nothing; failed writes or WAL flushes leave affected memories unchanged. See [rename predicate guide](rename-predicate.md) for CLI workflows and guardrail examples.
+An old functor with no matching clauses is a successful zero-count no-op. A committed rename is all-or-nothing across affected writable memories; failed writes, WAL flushes, or process crashes are recovered through the durable transaction coordinator, leaving either the complete rename or the prior state. Other server processes refresh stale mounted state before subsequent tool work. See [rename predicate guide](rename-predicate.md) for CLI workflows and guardrail examples.
 
 ## forget_fact
 
