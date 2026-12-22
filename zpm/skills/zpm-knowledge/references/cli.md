@@ -2,6 +2,8 @@
 
 Run `zpm --help` to discover available subcommands. See [exit codes](#exit-codes) when scripting CLI checks.
 
+For a new installation, use the supported POSIX installer described in [binary installation](install.md). It installs the release binary, not a source checkout.
+
 ## Subcommands
 
 | Subcommand | Description |
@@ -297,6 +299,10 @@ steps:
 ## Upgrade options
 
 Use `zpm upgrade --channel stable --dry-run` to preview a stable upgrade. The channel defaults to `stable`. Use `--channel dev` to include prereleases. The parser rejects other channel values.
+
+## Install a release binary
+
+Use the installer when `zpm` is not already on `PATH`. It selects the host platform, downloads the matching release asset and `SHA256SUMS`, verifies the binary, and installs it under `~/.local/bin`. See [binary installation](install.md) for supported mappings, PATH setup, and CI usage.
 
 ## Migrate scripts to zig-cli
 
