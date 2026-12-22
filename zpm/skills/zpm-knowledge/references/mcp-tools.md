@@ -41,7 +41,7 @@ Send `tools/list` to retrieve the tool schemas. Each stdio request occupies one 
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"example","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
 ```
 
-The response lists all registered tools with their input schemas.
+The response lists all registered tools with their input schemas. To refresh the project instruction table, follow [MCP guidance synchronization](cli.md#synchronize-project-mcp-guidance).
 
 ## Registered Tools
 

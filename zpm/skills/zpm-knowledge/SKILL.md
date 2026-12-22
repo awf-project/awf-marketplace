@@ -32,7 +32,7 @@ Read [MCP tools](references/mcp-tools.md) for exact schemas, error shapes, assum
 
 ## Set up or diagnose the server
 
-Pass `args: ["serve"]` in the [MCP client configuration](references/cli.md#mcp-client-configuration). Check the client working directory before running `zpm init`. Initialize only when the project needs a new store.
+Pass `args: ["serve"]` in the [MCP client configuration](references/cli.md#mcp-client-configuration). Check the client working directory. Run [`zpm init`](references/cli.md#init-subcommand) from the project root to set up the store or refresh project MCP guidance.
 
 Check the [segment directory layout](references/memory-segments.md#directory-layout) before editing Prolog source. Preserve existing data when diagnosing format incompatibilities. Use [WAL recovery](references/architecture.md#wal-locking-and-recovery) for startup warnings or suspected journal damage.
 

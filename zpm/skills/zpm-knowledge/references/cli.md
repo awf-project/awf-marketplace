@@ -6,7 +6,7 @@ Run `zpm --help` to discover available subcommands. See [exit codes](#exit-codes
 
 | Subcommand | Description |
 |------------|-------------|
-| `init` | Initialize a `.zpm/` project directory in the current working directory |
+| `init` | [Initialize the project and sync MCP guidance](#init-subcommand) in the current working directory |
 | `serve` | Start the MCP server (STDIO transport). Requires a discoverable `.zpm/` project. |
 | `memory create\|mount\|unmount\|list` | Manage named memory segments. See [Memory subcommand](#memory-subcommand). |
 | `upgrade` | Upgrade the ZPM binary to the latest release |
@@ -138,9 +138,38 @@ Creates the following layout in the current working directory:
   .gitignore   # Contains `data/`
 ```
 
-- Idempotent: a second `zpm init` on an existing project exits 0 without modifying files.
 - Commit `.zpm/kb/` and `.zpm/mounts.json` to version control so the team shares the same knowledge bases and segment list. `.zpm/data/` is runtime-only and excluded.
-- Exits 1 on permission / filesystem errors.
+
+### Synchronize project MCP guidance
+
+1. Run `zpm init` from the project root. It updates one instruction file in that directory. It prefers an existing `AGENTS.md`, falls back to an existing `CLAUDE.md`, and creates `AGENTS.md` if neither exists.
+2. Keep custom instructions outside `<!-- zpm:mcp:start -->` and `<!-- zpm:mcp:end -->`. ZPM appends the block when absent and replaces it when stale. The table comes from the same registry as [`tools/list`](mcp-tools.md#tool-discovery).
+3. Rerun after upgrading ZPM to refresh the table. Reruns preserve existing knowledge and skip rewriting identical guidance. When updating a file, ZPM replaces it atomically and preserves its permissions and content outside the block.
+
+Check stderr if `init` exits 1. Permission or filesystem errors can prevent synchronization. If the file has incomplete or duplicate markers, fix them before rerunning. Marker validation fails before replacing the instruction file.
+
+Run this CI step with Bash and ZPM on PATH to check precedence and an idempotent rerun in a disposable project.
+
+```yaml
+steps:
+  - name: Synchronize project MCP guidance
+    shell: bash
+    run: |
+      set -euo pipefail
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"' EXIT
+      cd "$work"
+      printf '# Project instructions\n' > AGENTS.md
+      printf '# Claude instructions\n' > CLAUDE.md
+      cp CLAUDE.md claude.before
+      zpm init
+      grep -Fx '# Project instructions' AGENTS.md
+      grep -Fx '<!-- zpm:mcp:start -->' AGENTS.md
+      cmp claude.before CLAUDE.md
+      cp AGENTS.md agents.before
+      zpm init
+      cmp agents.before AGENTS.md
+```
 
 ## Discover a segment's schema
 

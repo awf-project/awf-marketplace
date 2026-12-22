@@ -66,7 +66,7 @@ Rejected alternatives include serialising the full knowledge base on every write
 
 - `discover(allocator, cwd)` walks up from `cwd`, stopping at a directory that contains `.zpm/`. The walk is bounded to the starting filesystem device; it will not cross mount points into a sibling project.
 - Missing `.zpm/` → `ProjectError.NotFound` → the server exits 1 with a hint to run `zpm init`.
-- `initProject(cwd)` creates `.zpm/`, `.zpm/kb/default/`, `.zpm/data/`, `.zpm/mounts.json` (initial contents: `[{"name":"default","scope":"project","mode":"rw"}]`), and `.zpm/.gitignore` (contents: `data/`). It returns `ProjectError.AlreadyInitialized` if `.zpm/` already exists — the CLI treats this as a soft success (exit 0, idempotent).
+- `initProject(cwd)` creates `.zpm/`, `.zpm/kb/default/`, `.zpm/data/`, `.zpm/mounts.json` (initial contents: `[{"name":"default","scope":"project","mode":"rw"}]`), and `.zpm/.gitignore` (contents: `data/`). The CLI treats `ProjectError.AlreadyInitialized` as nonfatal and still [synchronizes project MCP guidance](cli.md#synchronize-project-mcp-guidance).
 - `loadKnowledgeBase` loads default knowledge during bootstrap. The registry loads each named segment's `knowledge.pl` as part of its mount.
 
 **Ordering at startup** — discover project → initialize the default engine → load default knowledge and recover persistence → read or discover the mount manifest → register `default` with `mountShared` and open each named memory with `mount` → dispatch tools.
@@ -94,7 +94,7 @@ Use `mcp.tools.textResult` for text responses in snapshot and persistence handle
 ```
 src/main.zig                 entry point delegating to CLI commands
 src/version.zig              shared version constant
-src/cli/init.zig             project initialization
+src/cli/init.zig             project initialization and registry-derived MCP guidance sync
 src/cli/serve.zig            MCP server lifecycle and STDIO transport
 src/cli/registry.zig         tool definitions shared by help and dispatch
 src/cli/app.zig              CLI application and command registration
