@@ -1,6 +1,6 @@
 # CLI Reference
 
-ZPM exposes a structured command-line interface. Running the binary without arguments or with `--help` prints usage and exits 0; unknown subcommands and flags exit 1 on stderr.
+Run `zpm --help` to discover available subcommands. See [exit codes](#exit-codes) when scripting CLI checks.
 
 ## Subcommands
 
@@ -10,7 +10,7 @@ ZPM exposes a structured command-line interface. Running the binary without argu
 | `serve` | Start the MCP server (STDIO transport). Requires a discoverable `.zpm/` project. |
 | `memory create\|mount\|unmount\|list` | Manage named memory segments. See [Memory subcommand](#memory-subcommand). |
 | `upgrade` | Upgrade the ZPM binary to the latest release |
-| `version` | Print version string and exit 0 |
+| `version` | Print `zpm <version>` on stdout without opening a project |
 | `<tool-name> [args]` | Invoke an MCP tool directly from the shell. See [Tool subcommands](#tool-subcommands). |
 
 ## Flags
@@ -18,27 +18,22 @@ ZPM exposes a structured command-line interface. Running the binary without argu
 | Flag | Short | Description | Exit code |
 |------|-------|-------------|-----------|
 | `--help` | `-h` | Print usage text and exit | 0 |
-| `--format` | | Output format for tool subcommands: `text` (default) or `json` | — |
+| `--format text\|json` | | Set the output format on any tool subcommand. Defaults to `text`. | — |
 | `--memory <name>` | | Target a specific mounted memory segment on knowledge/reasoning tool subcommands; default: `default` | — |
 
 ## Tool subcommands
 
-Run `zpm --help` to list installed commands. Each invocation discovers the nearest ancestor `.zpm/` (starting in the working directory), loads mounted knowledge and starts the engine before dispatch.
+Each tool invocation discovers the nearest ancestor `.zpm/` (starting in the working directory), loads mounted knowledge and starts the engine before dispatch.
 
 **Serialize access.** Stop `zpm serve` before invoking tools against the same project. Concurrent writers can corrupt the journal. Even separate segments share the mount manifest.
 
 ### Argument convention
 
-- Convert [MCP tool and field names](mcp-tools.md) to kebab-case. Use named flags for all fields, e.g. `zpm update-fact --old-fact 'state(job,new)' --new-fact 'state(job,done)'`.
-- Check `zpm <tool-name> --help` for the installed flags. Quote Prolog terms to prevent shell expansion.
+- Convert [MCP tool and field names](mcp-tools.md) to kebab-case. Pass required fields as named `--flag value` options wherever the command exposes them.
+- Check `zpm <tool-name> --help` for flags and positional arguments. Pass the rule head to `define-rule` and the fact to `assume-fact` positionally. Keep `--body` and `--assumption` named. Quote Prolog terms to prevent shell expansion.
 - Use `--memory <name>` for a mounted segment on knowledge and reasoning commands. The default is `default`. Writes to read-only segments exit 1.
 
-For a writable `design_decisions` mount, keep the same segment across calls.
-
-```sh
-zpm remember-fact --fact 'rationale(api,security)' --memory design_decisions
-zpm query-logic --goal 'rationale(X,security)' --memory design_decisions
-```
+For a complete named-segment example, follow the [memory lifecycle](memory-segments.md#cli-usage).
 
 ### Script a tool call
 
@@ -46,6 +41,9 @@ Run this CI step with Bash, ZPM and jq on PATH. Use a fresh project so the examp
 
 ```yaml
 steps:
+  - name: Check the ZPM installation
+    shell: bash
+    run: zpm version
   - name: Verify a persisted fact
     shell: bash
     run: |
@@ -57,8 +55,10 @@ steps:
       zpm get-persistence-status --format text
       zpm remember-fact --fact 'task_status(f017,pending)'
       zpm update-fact --old-fact 'task_status(f017,pending)' --new-fact 'task_status(f017,done)'
-      zpm query-logic --goal 'task_status(X,done)' --format json |
+      zpm define-rule 'finished(X)' --body 'task_status(X,done)'
+      zpm query-logic --goal 'finished(X)' --format json |
         jq -er '.[0] | fromjson | .[0].X | select(. == "f017")'
+      zpm assume-fact 'task_status(f018,pending)' --assumption planned
       zpm list-snapshots --format json | jq -r '.[]'
 ```
 
@@ -66,7 +66,7 @@ steps:
 
 - `text` (default) prints each result block on stdout. `--format json` returns an array of text strings. Decode the first string with `fromjson` for `query-logic` bindings. Read plain status and snapshot messages with `jq -r '.[]'`.
 - Exit 0 means the tool succeeded. An empty binding list is a successful query. Use `jq -e` to require a match.
-- Exit 1 indicates invalid arguments, missing project or tool failure. Check stderr for diagnostics and the exit code before parsing stdout. A handler can return an error block on stdout.
+- Check the exit code before parsing stdout. Tool errors can produce result blocks on stdout in either format.
 
 ### Tool index
 
@@ -108,14 +108,13 @@ The `memory` subcommand group manages named segments. Segments survive process r
 | `zpm memory create --name <name>` | `--scope project\|global` (default `project`) | Create segment directory and `knowledge.pl` header. Does not mount. |
 | `zpm memory mount --name <name>` | `--mode rw\|ro` (default `rw`) | Mount segment; replay WAL; persist to manifest. |
 | `zpm memory unmount --name <name>` | — | Flush WAL, unload segment, remove from manifest. Rejects `default`. |
-| `zpm memory list` | `--format text\|json` | List mounted segments with name, scope, and mode. |
+| `zpm memory list` | — | List segments with name, scope, mode, and mount status. Use `zpm list-memories --format json` for JSON-wrapped tool output. |
 
 ```sh
 zpm memory create --name design_decisions
+zpm memory unmount --name design_decisions
 zpm memory mount --name design_decisions --mode ro
-zpm memory list --format json
-# => [{"name":"default","scope":"project","mode":"rw"},
-#     {"name":"design_decisions","scope":"project","mode":"ro"}]
+zpm memory list
 zpm memory unmount --name design_decisions
 ```
 
@@ -161,8 +160,18 @@ Failure modes:
 
 | Code | Condition |
 |------|-----------|
-| 0 | Normal exit: server STDIO EOF, successful `init`, `version`, `upgrade`, `--help`, or successful tool subcommand |
-| 1 | Unknown subcommand, unrecognised flag, `init` filesystem error, `serve` with no `.zpm/` in ancestry, or tool subcommand error |
+| 0 | Explicit `--help`, successful subcommand, or server STDIO EOF |
+| 1 | Bare `zpm` (prints usage), invalid subcommand or option, missing required argument, project bootstrap failure, or tool error |
+
+## Upgrade options
+
+Use `zpm upgrade --channel stable --dry-run` to preview a stable upgrade. The channel defaults to `stable`. Use `--channel dev` to include prereleases. The parser rejects other channel values.
+
+## Migrate scripts to zig-cli
+
+- Replace `zpm --version` and `zpm -v` with `zpm version`.
+- Use explicit `zpm --help` for a successful usage check.
+- Convert positional shorthand for named fields to the [argument convention](#argument-convention).
 
 ## MCP client configuration
 

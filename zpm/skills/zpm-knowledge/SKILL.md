@@ -7,7 +7,7 @@ description: Use ZPM to query Trealla Prolog, manage facts, rules, snapshots and
 
 Choose one interface per project at a time.
 
-- For shell scripts or CI, run `zpm <tool-name> [args]` without an MCP client. See [CLI](references/cli.md) for argument mapping, JSON decoding and exit codes.
+- For shell scripts or CI, use the [CLI](references/cli.md). Check the installed version and tool help before migrating scripts.
 - For MCP, use the installed tool names and schemas. Names below omit client-specific prefixes.
 
 ## Query or persist knowledge
@@ -43,5 +43,6 @@ Prolog source belongs in `.zpm/kb/<segment>/*.pl`; WAL files live in `.zpm/data/
 - Build/link/submodule failures: [build](references/build.md). Requires Zig, a C compiler, and make; initialize the Trealla git submodule before building.
 - Prolog operations or ownership: [Engine API](references/prolog-engine.md). Tool handlers use `Engine`; direct FFI calls belong inside the engine implementation.
 - Persistence, project discovery, or layer changes: [architecture](references/architecture.md).
+- CLI registration or parsing: [zig-cli architecture](references/architecture.md#zig-cli-command-registration).
 
 Run checks in the ZPM source checkout, not in a project that merely consumes the plugin: `make test` for Zig tests, `make functional-test-engine` for engine integration, and `make functional-test` for CLI/MCP integration. Reuse `tests/fixtures/family.pl` for existing family-engine scenarios. Keep C ABI errors mapped to Zig errors rather than unwinding across the boundary.

@@ -54,6 +54,8 @@ create  → mount  → use (with --memory)  → unmount (optional)
 
 ## CLI usage
 
+Run these examples from an initialized project. See the [CLI reference](cli.md#argument-convention) for tool flags.
+
 ```sh
 # Create a new project-scoped segment
 zpm memory create --name design_decisions
@@ -62,31 +64,31 @@ zpm memory create --name design_decisions
 zpm memory mount --name design_decisions
 
 # Write into a specific segment
-zpm remember-fact "rationale(api_v2, security)" --memory design_decisions
+zpm remember-fact --fact 'rationale(api,security)' --memory design_decisions
 
 # Query a specific segment
-zpm query-logic "rationale(X, security)" --memory design_decisions
+zpm query-logic --goal 'rationale(X,security)' --memory design_decisions
 
 # List mounted segments with scope and mode
-zpm memory list --format json
-# => [{"name":"default","scope":"project","mode":"rw"},
-#     {"name":"design_decisions","scope":"project","mode":"rw"}]
+zpm memory list
 
 # Mount read-only — writes return an error, reads succeed
+zpm memory create --name reference_corpus
+zpm memory unmount --name reference_corpus
 zpm memory mount --name reference_corpus --mode ro
-zpm remember-fact "x(1)" --memory reference_corpus
-# stderr: error: memory 'reference_corpus' is read-only
-
-# Unmount (default cannot be unmounted)
-zpm memory unmount --name design_decisions
+zpm remember-fact --fact 'x(1)' --memory reference_corpus
+# Exits 1 and prints ERROR: Memory is read-only
 ```
 
 ## Cross-memory queries
 
-Use Prolog module qualification (`Module:Goal`) to query across mounted segments in a single goal:
+Use Prolog module qualification (`Module:Goal`) to address a mounted segment from the default query context. Run these calls after the CLI usage example.
 
 ```sh
-zpm query-logic "design_decisions:rationale(X, Y), default:owner(X, Team)"
+zpm remember-fact --fact 'owner(api,platform)'
+zpm query-logic --goal 'design_decisions:rationale(X,Y)'
+zpm query-logic --goal 'default:owner(X,Team)'
+zpm memory unmount --name design_decisions
 ```
 
 Cross-memory queries are read-only by construction (writes always target a single `--memory` target).
@@ -178,19 +180,20 @@ Writing to a read-only segment returns `ExecutionFailed` with stderr text `memor
 
 ```sh
 zpm memory create --name test_seg
-zpm remember-fact "x(1)" --memory test_seg
-zpm query-logic "x(X)" --memory test_seg
-# => [{"X":"1"}]
+zpm memory mount --name test_seg
+zpm remember-fact --fact 'x(one)' --memory test_seg
+zpm query-logic --goal 'x(X)' --memory test_seg
+# => [{"X":"one"}]
 
 # Restart the process; manifest auto-mounts test_seg
-zpm query-logic "x(X)" --memory test_seg
-# => [{"X":"1"}]
+zpm query-logic --goal 'x(X)' --memory test_seg
+# => [{"X":"one"}]
 
 # Switch to read-only; writes fail
 zpm memory unmount --name test_seg
 zpm memory mount --name test_seg --mode ro
-zpm remember-fact "y(2)" --memory test_seg
-# stderr: error: memory 'test_seg' is read-only
-zpm query-logic "x(X)" --memory test_seg
-# => [{"X":"1"}]
+zpm remember-fact --fact 'y(2)' --memory test_seg
+# Exits 1 and prints ERROR: Memory is read-only
+zpm query-logic --goal 'x(X)' --memory test_seg
+# => [{"X":"one"}]
 ```

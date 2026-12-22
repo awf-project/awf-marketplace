@@ -46,7 +46,7 @@ Makefile                # top-level targets
 | Target | Invokes | Purpose |
 |--------|---------|---------|
 | `build` | `zig build` | full binary (submodule must be initialized first) |
-| `test` | `zig build test` | Zig unit tests, including engine, CLI argument mapping and output |
+| `test` | `zig build test` | Zig unit tests, including engine, command generation and output rendering |
 | `functional-test-engine` | `tests/functional_prolog_engine_test.sh` | run engine scenarios end-to-end |
 | `functional-test` | MCP, upgrade and CLI test scripts | exercise MCP and CLI tools, JSON output, diagnostics and exit codes |
 
@@ -60,6 +60,8 @@ The Trealla submodule is compiled as part of `zig build` via the C build step in
 2. Install the Zig toolchain
 
 No Rust installation step is required. Zig-side lint and test steps cover the full codebase.
+
+The upstream `.awf/workflows/release.yaml` workflow bumps the version in `build.zig.zon`, commits the change, and pushes an annotated tag. The tag triggers the GitHub release build.
 
 ## Troubleshooting
 
