@@ -32,7 +32,7 @@ Coordinate concurrent sessions that change the shared mount manifest or checkpoi
 - Convert [MCP tool and field names](mcp-tools.md) to kebab-case. Pass required fields as named `--flag value` options wherever the command exposes them.
 - Check `zpm <tool-name> --help` for flags and positional arguments. Pass the rule head to `define-rule` and the fact to `assume-fact` positionally. Keep `--body` and `--assumption` named. Quote Prolog terms to prevent shell expansion.
 - Look for `--memory` in the command's help before targeting a named segment. Use the flag on [memory-aware commands](mcp-tools.md#memory-parameter), including schema discovery, reasoning and snapshots. Omit it to use `default` for unqualified operations. Writes to read-only segments exit 1.
-- `get-kb-overview` has no `--memory` flag. Use `get-knowledge-schema --memory <name>` for a segment-specific predicate inventory.
+- `get-kb-overview` has no `--memory` flag and summarizes the active engine. Use `--sample-size 0` for a compact inventory, or `get-knowledge-schema --memory <name>` for a segment-specific predicate inventory.
 
 For a complete named-segment example, follow the [memory lifecycle](memory-segments.md#cli-usage).
 
@@ -81,7 +81,7 @@ steps:
 | `verify-consistency` | no | Query `integrity_violation/N` predicates |
 | `explain-why` | no | Reconstruct proof chain via `clause/2` |
 | `get-knowledge-schema` | no | Inspect user-defined predicates in one memory |
-| `get-kb-overview` | no | Summarize knowledge and global information |
+| `get-kb-overview` | no | Summarize predicates, assumptions, snapshots, mounts and persistence; supports `--sample-size` |
 | `forget-fact` | yes | Retract the first matching fact |
 | `clear-context` | yes | Retract matching facts in one memory. See [scoped bulk retraction](memory-segments.md#clear-one-segment). |
 | `update-fact` | yes | Atomic retract+assert (`old_fact` → `new_fact`) |
