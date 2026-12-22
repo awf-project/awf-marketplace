@@ -75,21 +75,21 @@ states:
     description: Create branch for skill update
     script_file: "{{.awf.scripts_dir}}/create-branch.sh"
     timeout: 30s
-    on_success: execute_claude
+    on_success: execute_update
     on_failure: {message: "Failed to create branch for {{.states.resolve_skill.Output}} PR #{{.inputs.pull_request}}"}
 
-  execute_claude:
+  execute_update:
     type: agent
-    description: Execute skill update with Claude
+    description: Execute skill update
     provider: codex
-    prompt_file: "{{.awf.prompts_dir}}/claude-skill-updater.md"
+    prompt_file: "{{.awf.prompts_dir}}/skill-updater.md"
     options:
       model: gpt-5.5
       allowedTools: "Read,Grep,Glob,Edit,Write,Bash,Task"
       dangerously_skip_permissions: true
     timeout: 600
     on_success: commit_and_pr
-    on_failure: {message: "Claude agent failed to update {{.states.resolve_skill.Output}} skill documentation"}
+    on_failure: {message: "Agent failed to update {{.states.resolve_skill.Output}} skill documentation"}
 
   commit_and_pr:
     type: call_workflow
