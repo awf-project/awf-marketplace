@@ -25,14 +25,14 @@ Each mounted memory has an isolated Prolog engine and its own persistence. Store
       knowledge.pl
       journal.wal
       journal.lock
-      <snapshot>.pl
+      <name>.pl       # one or more named Prolog snapshots
   data/
     journal.wal      # default WAL
     journal.lock     # default WAL lock
   mounts.json        # mount manifest (auto-discovered on first boot)
 ```
 
-Place knowledge bases from the old flat `.zpm/kb/` layout in segment directories. For named segments, put the base clauses in `knowledge.pl` and omit segment-level `:- module(...)` directives. Global memories live under `$XDG_DATA_HOME/zpm/kb/<name>/` or `~/.local/share/zpm/kb/<name>/` when `XDG_DATA_HOME` is unset.
+Place knowledge bases from the old flat `.zpm/kb/` layout in segment directories. For named segments, put the base clauses in `knowledge.pl` and omit segment-level `:- module(...)` directives. Snapshot files are named `<name>.pl` and use Prolog source; do not expect a binary snapshot. Global memories live under `$XDG_DATA_HOME/zpm/kb/<name>/` or `~/.local/share/zpm/kb/<name>/` when `XDG_DATA_HOME` is unset.
 
 ## Lifecycle
 
@@ -114,6 +114,11 @@ zpm query-logic --goal 'clear_demo_fact(X)' --memory default
 ```
 
 See the [`clear_context` MCP request](mcp-tools.md#clear_context) and the [named snapshot commands](cli.md#segment-snapshots).
+
+If a memory fails to mount after a snapshot-related startup warning, stop ZPM,
+back up the complete memory directory, and use [snapshot recovery](snapshot-recovery.md).
+Do not delete the directory: its active WAL may contain mutations newer than the
+last snapshot.
 
 ## MCP tools
 
