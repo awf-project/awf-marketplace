@@ -3,7 +3,9 @@
 Use this procedure when a memory created by an affected older build fails to
 mount because a generated `:- dynamic(...)` declaration is malformed. The
 failure can occur when a fact argument contains `:` or `:-`; new saves validate
-in a fresh engine before replacing a checkpoint.
+in a fresh engine before replacing a checkpoint. See the [shared portal's
+snapshot recovery guidance](https://docs.awf-project.ai/zpm/user-guide/knowledge-base-persistence/#recover-an-invalid-snapshot-safely)
+for the upstream user documentation.
 
 ## Safe repair
 
