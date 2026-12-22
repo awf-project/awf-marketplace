@@ -84,7 +84,7 @@ zpm remember-fact --fact 'x(1)' --memory reference_corpus
 
 ## Cross-memory queries
 
-Run these examples after the CLI usage example. With `memory` omitted or set to `default`, `query_logic` strips a leading `segment:` selector when it matches a mounted segment and executes the rest of the goal in that segment. An unrecognized prefix is passed through to the default engine as Prolog syntax. With an explicit non-default `memory`, pass a bare goal.
+Run these examples after the CLI usage example. With `memory` omitted or set to `default`, `query_logic` strips a leading `segment:` selector when it matches a mounted segment and executes the rest of the goal in that segment. An unrecognized prefix is passed through to the default engine as Prolog syntax. An explicit non-default `memory` takes precedence over a recognized prefix. Pass a bare goal when selecting memory explicitly.
 
 ```sh
 zpm remember-fact --fact 'owner(api,platform)'

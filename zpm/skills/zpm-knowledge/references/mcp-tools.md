@@ -85,7 +85,18 @@ Pass `memory` to select the target for memory-aware tools.
 |-------|------|----------|-------------|
 | `memory` | string | no | Name of a mounted segment to target. Default: `default`. |
 
-Check `tools/list` for the optional string `memory` property. It covers clause and assumption mutations, reads (`query_logic`, `explain_why`, `trace_dependency`, `verify_consistency`, `get_knowledge_schema`, `get_belief_status`, `get_justification`, `list_assumptions`), and snapshots (`save_snapshot`, `restore_snapshot`, `list_snapshots`). Use `get_knowledge_schema` for scoped schema discovery. `get_kb_overview` has no selector because it combines knowledge inventory with global information. `echo` and `get_persistence_status` also have no selector.
+In [`tools/list`](#tool-discovery), check `inputSchema.properties.memory.type == "string"` and verify that `inputSchema.required` omits `memory`. The following tools advertise the description `Target memory segment (optional, defaults to default memory)`.
+
+| Tools | Required fields apart from the selector |
+|-------|-----------------------------------------|
+| `query_logic` | `goal` |
+| `explain_why`, `get_belief_status` | `fact` |
+| `trace_dependency` | `start_node` |
+| `get_justification` | `assumption` |
+| `save_snapshot`, `restore_snapshot` | `name` |
+| `verify_consistency`, `list_assumptions`, `get_knowledge_schema`, `list_snapshots` | None |
+
+Clause and assumption mutations also advertise optional `memory`, with tool-specific descriptions. `get_kb_overview`, `echo`, and `get_persistence_status` have no selector.
 
 - Confirm names with `list_memories`. Most tools error on an unmounted selector. See [query errors](#query_logic), [schema discovery](#get_knowledge_schema), and the [snapshot listing fallback](#list_snapshots).
 - Writes to a `ro`-mounted segment return `ExecutionFailed` with stderr text `memory '<name>' is read-only`.
@@ -393,7 +404,7 @@ Execute a Prolog goal in one memory engine. Returns all solutions as a JSON arra
     },
     "memory": {
       "type": "string",
-      "description": "Mounted segment name. Defaults to default."
+      "description": "Target memory segment (optional, defaults to default memory)"
     }
   },
   "required": ["goal"]
@@ -526,7 +537,7 @@ Find transitive dependents of a reference node using `path/2` in the selected me
     },
     "memory": {
       "type": "string",
-      "description": "Mounted segment name. Defaults to default."
+      "description": "Target memory segment (optional, defaults to default memory)"
     }
   },
   "required": ["start_node"]
@@ -618,11 +629,11 @@ Accepts an optional `scope` argument to scope the check. If omitted, all integri
   "properties": {
     "scope": {
       "type": "string",
-      "description": "Optional scope pattern for filtering violation predicates."
+      "description": "Optional scope pattern for filtering violation predicates"
     },
     "memory": {
       "type": "string",
-      "description": "Mounted segment name. Defaults to default."
+      "description": "Target memory segment (optional, defaults to default memory)"
     }
   },
   "required": []
@@ -717,7 +728,7 @@ Returns an empty `proof` array when the fact cannot be proven (no matching claus
     },
     "memory": {
       "type": "string",
-      "description": "Mounted segment name. Defaults to default."
+      "description": "Target memory segment (optional, defaults to default memory)"
     }
   },
   "required": ["fact"]
@@ -802,15 +813,16 @@ Introspects the selected memory by querying `current_predicate/1`. For each pred
   "properties": {
     "memory": {
       "type": "string",
-      "description": "Mounted segment name. Defaults to default."
+      "description": "Target memory segment (optional, defaults to default memory)"
     }
-  }
+  },
+  "required": []
 }
 ```
 
 ### Request
 
-Send as JSON over MCP after mounting and populating `feature_auth` in the server’s project. Use the setup commands from the [CLI recipe](cli.md#discover-a-segments-schema). Pass `{}` as arguments to inspect `default`. An unmounted selector reports `Prolog engine is not initialized`.
+Find `get_knowledge_schema` in [tool discovery](#tool-discovery) before sending this request as JSON over MCP. Mount and populate `feature_auth` in the server’s project. Use the setup commands from the [CLI recipe](cli.md#discover-a-segments-schema). Pass `{}` as arguments to inspect `default`. An unmounted selector reports `Prolog engine is not initialized`.
 
 ```yaml
 jsonrpc: "2.0"

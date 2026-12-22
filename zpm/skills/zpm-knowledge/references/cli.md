@@ -31,7 +31,7 @@ Coordinate concurrent sessions that change the shared mount manifest or checkpoi
 
 - Convert [MCP tool and field names](mcp-tools.md) to kebab-case. Pass required fields as named `--flag value` options wherever the command exposes them.
 - Check `zpm <tool-name> --help` for flags and positional arguments. Pass the rule head to `define-rule` and the fact to `assume-fact` positionally. Keep `--body` and `--assumption` named. Quote Prolog terms to prevent shell expansion.
-- Use `--memory <name>` on [memory-aware commands](mcp-tools.md#memory-parameter), including schema discovery, reasoning and snapshots. Omit it to use `default` for unqualified reads. Writes to read-only segments exit 1.
+- Look for `--memory` in the command's help before targeting a named segment. Use the flag on [memory-aware commands](mcp-tools.md#memory-parameter), including schema discovery, reasoning and snapshots. Omit it to use `default` for unqualified operations. Writes to read-only segments exit 1.
 - `get-kb-overview` has no `--memory` flag. Use `get-knowledge-schema --memory <name>` for a segment-specific predicate inventory.
 
 For a complete named-segment example, follow the [memory lifecycle](memory-segments.md#cli-usage).
@@ -144,7 +144,7 @@ Creates the following layout in the current working directory:
 
 ## Discover a segment's schema
 
-Run this CI step with Bash, ZPM and jq on PATH. It creates a fresh project and checks default and named schema isolation before querying the named segment.
+Run this CI step with Bash, ZPM and jq on PATH. Check selector discovery in help, inspect the persisted named segment from a fresh invocation, and query it.
 
 ```yaml
 steps:
@@ -156,6 +156,7 @@ steps:
       trap 'rm -rf "$work"' EXIT
       cd "$work"
       zpm init
+      zpm get-knowledge-schema --help | grep -F -- '--memory'
       zpm memory create --name feature_auth
       zpm memory mount --name feature_auth
       zpm remember-fact --fact 'auth_owner(api,platform)' --memory feature_auth
@@ -173,6 +174,10 @@ steps:
       zpm get-belief-status --fact 'auth_ready(api)' --memory feature_auth
       zpm get-justification --assumption rollout --memory feature_auth
       zpm list-assumptions --memory feature_auth
+      status=0
+      output=$(zpm query-logic --goal true --memory unmounted_demo 2>&1) || status=$?
+      test "$status" -eq 1
+      test "$output" = 'ERROR: Memory not mounted: unmounted_demo'
 ```
 
 See [MCP schema discovery](mcp-tools.md#get_knowledge_schema) for the corresponding request.
