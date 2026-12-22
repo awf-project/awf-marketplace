@@ -24,7 +24,7 @@
       "name": "zpm",
       "source": "./zpm",
       "description": "ZPM MCP - skills, agents, commands and hooks",
-      "version": "0.4.6",
+      "version": "0.4.7",
       "author": {
         "name": "Alex pocky Balmes"
       },

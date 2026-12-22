@@ -84,6 +84,7 @@ Trealla can route module-qualified retractions to `user`, so isolation relies on
 
 - Define CLI tool arguments once in the tool's `ParamSpec` entries in `src/cli/registry.zig`. `ToolCommand(def)` generates typed options and declared positional arguments, maps parsed values to MCP field names, and invokes the shared handler.
 - Register built-in commands in `src/cli/app.zig`. Define upgrade options as typed slots in `src/cli/upgrade.zig`. The app runner handles argv parsing and help.
+- Declare a memory-aware tool’s optional string `memory` in both its allocator-backed MCP schema and CLI `ParamSpec`. Check schema parity in `src/cli/registry.zig` and routing in the CLI and MCP functional suites.
 - Verify argument validation, help, version output and tool dispatch with `tests/functional_cli_test.sh` via `make functional-test`. See the [CLI reference](cli.md) for the public contract.
 
 ## Layer responsibilities

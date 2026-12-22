@@ -19,7 +19,7 @@ Run `zpm --help` to discover available subcommands. See [exit codes](#exit-codes
 |------|-------|-------------|-----------|
 | `--help` | `-h` | Print usage text and exit | 0 |
 | `--format text\|json` | | Set the output format on any tool subcommand. Defaults to `text`. | — |
-| `--memory <name>` | | Target a specific mounted memory segment on knowledge/reasoning tool subcommands; default: `default` | — |
+| `--memory <name>` | | Target a specific mounted memory segment on memory-aware commands | — |
 
 ## Tool subcommands
 
@@ -31,7 +31,8 @@ Coordinate concurrent sessions that change the shared mount manifest or checkpoi
 
 - Convert [MCP tool and field names](mcp-tools.md) to kebab-case. Pass required fields as named `--flag value` options wherever the command exposes them.
 - Check `zpm <tool-name> --help` for flags and positional arguments. Pass the rule head to `define-rule` and the fact to `assume-fact` positionally. Keep `--body` and `--assumption` named. Quote Prolog terms to prevent shell expansion.
-- Use `--memory <name>` for a mounted segment on knowledge and reasoning commands. The default is `default`. Writes to read-only segments exit 1.
+- Use `--memory <name>` on [memory-aware commands](mcp-tools.md#memory-parameter), including schema discovery, reasoning and snapshots. Omit it to use `default` for unqualified reads. Writes to read-only segments exit 1.
+- `get-kb-overview` has no `--memory` flag. Use `get-knowledge-schema --memory <name>` for a segment-specific predicate inventory.
 
 For a complete named-segment example, follow the [memory lifecycle](memory-segments.md#cli-usage).
 
@@ -79,7 +80,8 @@ steps:
 | `trace-dependency` | no | Traverse transitive dependencies via `path/2` |
 | `verify-consistency` | no | Query `integrity_violation/N` predicates |
 | `explain-why` | no | Reconstruct proof chain via `clause/2` |
-| `get-knowledge-schema` | no | Introspect all user-defined predicates |
+| `get-knowledge-schema` | no | Inspect user-defined predicates in one memory |
+| `get-kb-overview` | no | Summarize knowledge and global information |
 | `forget-fact` | yes | Retract the first matching fact |
 | `clear-context` | yes | Retract matching facts in one memory. See [scoped bulk retraction](memory-segments.md#clear-one-segment). |
 | `update-fact` | yes | Atomic retract+assert (`old_fact` → `new_fact`) |
@@ -139,6 +141,41 @@ Creates the following layout in the current working directory:
 - Idempotent: a second `zpm init` on an existing project exits 0 without modifying files.
 - Commit `.zpm/kb/` and `.zpm/mounts.json` to version control so the team shares the same knowledge bases and segment list. `.zpm/data/` is runtime-only and excluded.
 - Exits 1 on permission / filesystem errors.
+
+## Discover a segment's schema
+
+Run this CI step with Bash, ZPM and jq on PATH. It creates a fresh project and checks default and named schema isolation before querying the named segment.
+
+```yaml
+steps:
+  - name: Discover and query a named memory
+    shell: bash
+    run: |
+      set -euo pipefail
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"' EXIT
+      cd "$work"
+      zpm init
+      zpm memory create --name feature_auth
+      zpm memory mount --name feature_auth
+      zpm remember-fact --fact 'auth_owner(api,platform)' --memory feature_auth
+      zpm get-knowledge-schema --format json |
+        jq -e '.[0] | fromjson | all(.predicates[]; .name != "auth_owner")'
+      zpm get-knowledge-schema --memory feature_auth --format json |
+        jq -e '.[0] | fromjson | any(.predicates[]; .name == "auth_owner" and .arity == 2)'
+      zpm query-logic --goal 'auth_owner(api,Team)' --memory feature_auth |
+        jq -e 'any(.[]; .Team == "platform")'
+      zpm explain-why --fact 'auth_owner(api,platform)' --memory feature_auth
+      zpm remember-fact --fact 'path(api,platform)' --memory feature_auth
+      zpm trace-dependency --start-node platform --memory feature_auth
+      zpm verify-consistency --memory feature_auth
+      zpm assume-fact 'auth_ready(api)' --assumption rollout --memory feature_auth
+      zpm get-belief-status --fact 'auth_ready(api)' --memory feature_auth
+      zpm get-justification --assumption rollout --memory feature_auth
+      zpm list-assumptions --memory feature_auth
+```
+
+See [MCP schema discovery](mcp-tools.md#get_knowledge_schema) for the corresponding request.
 
 ## Segment snapshots
 

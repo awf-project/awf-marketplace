@@ -182,7 +182,7 @@ Response:
 | `create_memory` on existing name | `ExecutionFailed` |
 | `mount_memory` on non-existent directory | `ExecutionFailed` |
 | `unmount_memory` on `default` | `ExecutionFailed` |
-| Tool targets unmounted segment | `ExecutionFailed` |
+| Tool targets unmounted segment | See [selector errors and snapshot fallback](mcp-tools.md#memory-parameter) |
 | Write tool targets `ro` segment | `ExecutionFailed` |
 
 ## Verification recipe
