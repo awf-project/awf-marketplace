@@ -90,8 +90,8 @@ steps:
 | `get-belief-status` | no | Query whether a belief is supported |
 | `get-justification` | no | List facts supported by a given assumption |
 | `list-assumptions` | no | Enumerate all active assumptions |
-| `retract-assumption` | yes | Remove one assumption and cascade to dependent facts |
-| `retract-assumptions` | yes | Bulk-remove assumptions matching a glob pattern |
+| `retract-assumption` | yes | Remove one assumption. See [named retraction](mcp-tools.md#retract_assumption) for errors and fact counts. |
+| `retract-assumptions` | yes | Remove matching assumptions. See [glob retraction](mcp-tools.md#retract_assumptions) for pattern rules. |
 | `save-snapshot` | yes | Create a named knowledge-base snapshot |
 | `restore-snapshot` | yes | Restore from a named snapshot. See [segment snapshots](#segment-snapshots). |
 | `list-snapshots` | no | List available snapshots with metadata |

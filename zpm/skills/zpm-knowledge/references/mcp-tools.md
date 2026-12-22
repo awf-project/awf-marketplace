@@ -63,8 +63,8 @@ The response lists all registered tools with their input schemas. To refresh the
 | `get_belief_status` | no | Query whether a belief is currently supported and which assumptions justify it |
 | `get_justification` | no | List all facts currently supported by a given named assumption |
 | `list_assumptions` | no | Enumerate all active assumptions and the facts each one supports |
-| `retract_assumption` | yes | Retract a single named assumption and propagate removal to all dependent facts |
-| `retract_assumptions` | yes | Bulk-retract all assumptions matching a glob-style pattern and their dependent facts |
+| `retract_assumption` | yes | [Retract one named assumption](#retract_assumption) |
+| `retract_assumptions` | yes | [Retract assumptions matching a glob](#retract_assumptions) |
 | `save_snapshot` | yes | Create a named point-in-time snapshot of the knowledge base |
 | `restore_snapshot` | yes | Replace the selected memory with a named snapshot |
 | `list_snapshots` | no | List all available snapshots with metadata |
@@ -1261,21 +1261,22 @@ Assert a fact under a named assumption with justification tracking. The assumpti
 | `fact` | string | yes | Prolog fact to assert (no trailing `.`) |
 
 - Both arguments must be non-null and non-empty.
-- `assumption` is a user-defined label; it need not be a valid Prolog term.
+- Use an unquoted Prolog atom matching `^[a-z][A-Za-z0-9_]*$`, such as `hypothesis_1` or `sensorA_2`. Invalid names return `InvalidArguments`.
 - Asserting the same fact under two different assumptions creates two justification records.
 
 ### Request
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 18,
-  "method": "tools/call",
-  "params": {
-    "name": "assume_fact",
-    "arguments": { "assumption": "hypothesis_1", "fact": "flies(tweety)" }
-  }
-}
+Send as JSON over MCP.
+
+```yaml
+jsonrpc: "2.0"
+id: 18
+method: tools/call
+params:
+  name: assume_fact
+  arguments:
+    assumption: hypothesis_1
+    fact: flies(tweety)
 ```
 
 ### Response (Success)
@@ -1288,7 +1289,7 @@ Assert a fact under a named assumption with justification tracking. The assumpti
     "content": [
       {
         "type": "text",
-        "text": "Assumed: flies(tweety) under hypothesis_1"
+        "text": "Assumed: flies(tweety) under assumption 'hypothesis_1'"
       }
     ]
   }
@@ -1404,21 +1405,21 @@ List all facts currently supported by a given named assumption.
 | `assumption` | string | yes | Name of the assumption to query |
 | `memory` | string | no | [Mounted segment](#memory-parameter) |
 
-- `assumption` must be non-null and non-empty.
+- Apply the [assumption atom rules](#assume_fact). Invalid names return `InvalidArguments`.
 - Returns an empty array when no facts are currently under the named assumption.
 
 ### Request
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 20,
-  "method": "tools/call",
-  "params": {
-    "name": "get_justification",
-    "arguments": { "assumption": "hypothesis_1" }
-  }
-}
+Send as JSON over MCP after the [assume_fact example](#assume_fact).
+
+```yaml
+jsonrpc: "2.0"
+id: 20
+method: tools/call
+params:
+  name: get_justification
+  arguments:
+    assumption: hypothesis_1
 ```
 
 ### Response (Success — facts found)
@@ -1431,7 +1432,7 @@ List all facts currently supported by a given named assumption.
     "content": [
       {
         "type": "text",
-        "text": "[\"flies(tweety)\",\"mortal(tweety)\"]"
+        "text": "[\"flies(tweety)\"]"
       }
     ]
   }
@@ -1533,7 +1534,7 @@ Enumerate all active assumptions and the facts each one supports.
 
 ## retract_assumption
 
-Retract a single named assumption and propagate removal to all facts that were asserted under it.
+Retract a named assumption and remove facts that lose their last justification. Facts supported by another assumption remain queryable.
 
 ### Input Schema
 
@@ -1541,22 +1542,22 @@ Retract a single named assumption and propagate removal to all facts that were a
 |-------|------|----------|-------------|
 | `assumption` | string | yes | Name of the assumption to retract |
 
-- `assumption` must be non-null and non-empty.
-- Returns `ExecutionFailed` when the named assumption does not exist.
-- All dependent facts are removed atomically.
+- Apply the [assumption atom rules](#assume_fact). Invalid names return `InvalidArguments`.
+- If the assumption is absent, handle `result.isError: true` and the message `Unknown assumption '<name>'`. Repeating a successful retraction can return this error.
+- Read the success count as facts removed. A known assumption can remove zero facts if other assumptions still support them. See [WAL batching](architecture.md#wal-locking-and-recovery).
 
 ### Request
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 22,
-  "method": "tools/call",
-  "params": {
-    "name": "retract_assumption",
-    "arguments": { "assumption": "hypothesis_1" }
-  }
-}
+Send as JSON over MCP after the [assume_fact example](#assume_fact) in a disposable project. Repeat with a new request ID to exercise the unknown-assumption response.
+
+```yaml
+jsonrpc: "2.0"
+id: 22
+method: tools/call
+params:
+  name: retract_assumption
+  arguments:
+    assumption: hypothesis_1
 ```
 
 ### Response (Success)
@@ -1569,7 +1570,7 @@ Retract a single named assumption and propagate removal to all facts that were a
     "content": [
       {
         "type": "text",
-        "text": "Retracted assumption: hypothesis_1"
+        "text": "Retracted assumption 'hypothesis_1': 1 fact(s) removed"
       }
     ]
   }
@@ -1581,15 +1582,15 @@ Retract a single named assumption and propagate removal to all facts that were a
 ```json
 {
   "jsonrpc": "2.0",
-  "id": 22,
+  "id": 122,
   "result": {
     "content": [
       {
         "type": "text",
-        "text": "ExecutionFailed",
-        "isError": true
+        "text": "Unknown assumption 'hypothesis_1'"
       }
-    ]
+    ],
+    "isError": true
   }
 }
 ```
@@ -1614,7 +1615,7 @@ Retract a single named assumption and propagate removal to all facts that were a
 
 ## retract_assumptions
 
-Bulk-retract all assumptions whose names match a glob-style pattern and remove all their dependent facts.
+Bulk-retract assumptions whose names match a glob and remove facts that lose their last justification.
 
 ### Input Schema
 
@@ -1622,22 +1623,22 @@ Bulk-retract all assumptions whose names match a glob-style pattern and remove a
 |-------|------|----------|-------------|
 | `pattern` | string | yes | Glob pattern to match assumption names (e.g. `"hypothesis_*"`) |
 
-- `pattern` must be non-null and non-empty.
-- `*` matches any sequence of characters within an assumption name.
-- Succeeds with count 0 when no assumptions match; never errors on empty matches.
+- Use a pattern matching `^[a-z*?][A-Za-z0-9_*?]*$`. Invalid patterns return `InvalidArguments`.
+- `*` matches zero or more characters. `?` matches one character.
+- A valid pattern with no matches succeeds with count 0. See [WAL batching](architecture.md#wal-locking-and-recovery).
 
 ### Request
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 23,
-  "method": "tools/call",
-  "params": {
-    "name": "retract_assumptions",
-    "arguments": { "pattern": "hypothesis_*" }
-  }
-}
+Send as JSON over MCP after running the [assume_fact example](#assume_fact) again. Repeat with a new request ID to verify the zero-match response.
+
+```yaml
+jsonrpc: "2.0"
+id: 23
+method: tools/call
+params:
+  name: retract_assumptions
+  arguments:
+    pattern: "hypothesis_?"
 ```
 
 ### Response (Success — assumptions matched)
@@ -1650,7 +1651,7 @@ Bulk-retract all assumptions whose names match a glob-style pattern and remove a
     "content": [
       {
         "type": "text",
-        "text": "Retracted 2 assumptions matching: hypothesis_*"
+        "text": "Retracted pattern 'hypothesis_?': 1 assumption(s) removed"
       }
     ]
   }
@@ -1662,12 +1663,12 @@ Bulk-retract all assumptions whose names match a glob-style pattern and remove a
 ```json
 {
   "jsonrpc": "2.0",
-  "id": 23,
+  "id": 123,
   "result": {
     "content": [
       {
         "type": "text",
-        "text": "Retracted 0 assumptions matching: hypothesis_*"
+        "text": "Retracted pattern 'hypothesis_?': 0 assumption(s) removed"
       }
     ]
   }
@@ -1777,7 +1778,7 @@ params:
 
 ## restore_snapshot
 
-Replace the selected memory’s in-memory knowledge with the named snapshot. Explicit restore clears the selected engine before consulting the snapshot. WAL replay is part of startup recovery.
+Replace the selected memory’s in-memory knowledge with the named snapshot. Saved dynamic predicates are immediately queryable and visible in schema counts, including when restoring into an engine that has already processed mutations. See [snapshot loading and startup recovery](architecture.md#adr-0003-knowledge-base-persistence-via-wal-and-snapshots).
 
 ### Input Schema
 
@@ -1787,7 +1788,7 @@ Replace the selected memory’s in-memory knowledge with the named snapshot. Exp
 | `memory` | string | no | Target mounted segment. Defaults to `default`. |
 
 - `name` must be non-null and non-empty.
-- Confirm that the snapshot exists before restoring. Loading a missing or invalid file can fail after the engine has been cleared.
+- Confirm that the snapshot exists before restoring. A missing or malformed file returns `ExecutionFailed` and can leave the engine cleared.
 - Reserved names are rejected before the engine is cleared.
 
 ### Request
@@ -1822,7 +1823,29 @@ params:
 }
 ```
 
-### Response (Error — snapshot not found)
+### Verify restored knowledge
+
+Before saving the example checkpoint, seed `feature_auth` with `remember_fact` using `fact: "checkpoint_probe(saved)"`. After restoring, send these as separate JSON requests over MCP. Expect a binding of `saved` for `X` and a clause count of 1 for `checkpoint_probe/1` in a fresh segment.
+
+```yaml
+- jsonrpc: "2.0"
+  id: 125
+  method: tools/call
+  params:
+    name: query_logic
+    arguments:
+      goal: checkpoint_probe(X)
+      memory: feature_auth
+- jsonrpc: "2.0"
+  id: 126
+  method: tools/call
+  params:
+    name: get_knowledge_schema
+    arguments:
+      memory: feature_auth
+```
+
+### Response (Error — missing or malformed snapshot)
 
 ```json
 {

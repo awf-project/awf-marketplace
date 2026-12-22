@@ -54,6 +54,7 @@ Retract every match in the selected engine. Pass an unqualified head such as `fo
 Load a Prolog source file into the knowledge base.
 
 - Input: filesystem path to a `.pl` file.
+- Execute `consult/1` through `pl_eval` to load clauses and directives in an already-used VM. Direct `pl_consult` can silently skip clauses after queries or mutations.
 - Use for fixture-heavy scenarios (see `tests/fixtures/family.pl`).
 - Relative paths resolve against the engine process's working directory, not the file that called `loadFile`.
 
