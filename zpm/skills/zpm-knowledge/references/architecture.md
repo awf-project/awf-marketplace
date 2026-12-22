@@ -59,11 +59,22 @@ Rejected alternatives include serialising the full knowledge base on every write
 
 - In `src/persistence/wal.zig`, take `flock(LOCK_EX)` on the stable `journal.lock` before opening `journal.wal` by path for append, replay, or rotation. Append with `O_APPEND`. Keep the lock file in place across rotations so overlapping processes coordinate on the same lock.
 - For assumption retractions, collect the WAL entries and call `PersistenceManager.journalMutations` before changing the engine. `WriteAheadLog.appendBatch` serializes the entries together and issues one `writeAll` and one sync. This avoids separate commits for each retraction step. Return the journal error before mutating the engine.
-- Replay in mutation order. At the first unparseable record or unknown operation, truncate to the last good byte offset and return success. Only the valid prefix is replayed.
+- Replay in mutation order. If the WAL ends with an unterminated or otherwise recoverable record, truncate to the last good byte offset, journal the tail repair, and return success. Only the valid prefix is replayed; preserve valid journal contents and surface unrecoverable open/write failures as degraded persistence rather than pretending the store is healthy.
 - Rotate to nanosecond-stamped `journal-*.wal` archives. In `src/persistence/manager.zig`, reap only matching archives during snapshot cleanup. Preserve `journal.wal` and `journal.lock`.
 - Keep the active file handle valid during rotation. Rename the journal before closing its handle and replace the handle only after the new journal opens.
 - In `src/cli/bootstrap.zig`, warn and continue if default `PersistenceManager.restore()` fails. Propagate out-of-memory errors. Check startup logs and query expected facts when investigating incomplete recovery.
 - Verify concurrent appends, torn-tail truncation, rotation isolation, and archive cleanup with `make test`. For WAL open failure tests in the remember, update, and forget handlers, replace the fixture's journal path with a directory so the next append fails when reopening it.
+
+### Coordinated multi-memory transactions
+
+Predicate renames can update several writable engines when qualified cross-memory propagation is enabled. `src/persistence/transaction.zig` coordinates these updates under a durable, lock-protected transaction record:
+
+- Plan all occurrences before mutation with the shared predicate inventory. Include facts, rule heads and bodies, nested callable terms, qualified calls, and TMS assumptions.
+- Stage engine changes and journal intent for every affected memory before publishing the new state. Track a transaction generation so another server can detect that its mounted engine is stale.
+- Complete or compensate the whole transaction. A failed journal write, WAL flush, engine installation, or process crash must not expose a partial rename.
+- Bootstrap initializes the coordinator, recovers pending transactions, and cleans up completed coordination state before serving MCP requests. A server with an older observed generation refreshes all mounted engines from durable state through an all-or-nothing staged registry refresh.
+
+Do not delete transaction coordination files or repair a partially applied rename by hand. Restart the server to run recovery, then verify `get_persistence_status`, `find_predicate_references`, and the renamed predicate in every affected memory.
 
 ## Project discovery (`src/project.zig`)
 
