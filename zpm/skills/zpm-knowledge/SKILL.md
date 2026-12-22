@@ -1,11 +1,14 @@
 ---
 name: zpm
-description: ZPM MCP server - Zig-based Model Context Protocol server exposing a Trealla Prolog logic engine over STDIO. Use this skill when building, configuring, or using the ZPM server to execute Prolog queries, assert or retract facts, and load knowledge bases from MCP clients.
+description: Use ZPM to query Trealla Prolog, manage facts, rules, snapshots and memory segments, script CLI tools with jq, or build and configure the Zig MCP server.
 ---
 
 # ZPM
 
-ZPM embeds Trealla Prolog in a Zig MCP server over STDIO. Use the runtime's installed tool names and schemas; client prefixes vary. Names below identify tool suffixes, not a required namespace.
+Choose one interface per project at a time.
+
+- For shell scripts or CI, run `zpm <tool-name> [args]` without an MCP client. See [CLI](references/cli.md) for argument mapping, JSON decoding and exit codes.
+- For MCP, use the installed tool names and schemas. Names below omit client-specific prefixes.
 
 ## Query or persist knowledge
 
@@ -22,7 +25,7 @@ ad hoc `.pl` files unless the user requests an export.
 
 Operational distinctions:
 
-- Omit the trailing period in MCP `fact`, `goal`, and `head`/`body` arguments; tools append it. This convention does not apply to raw Prolog source files or Engine API examples.
+- Omit the trailing period in CLI and MCP `fact`, `goal`, and `head`/`body` arguments; tools append it. This convention does not apply to raw Prolog source files or Engine API examples.
 - `remember_fact` asserts; `upsert_fact` matches by functor and first argument. Choose the key deliberately to avoid replacing unrelated knowledge.
 - `forget_fact` retracts one match; `clear_context` retracts all matches. `update_fact` fails without mutation when the old fact is absent.
 - `restore_snapshot` wipes the current knowledge base before reload and journal replay. Inspect the intended snapshot and scope before restoration.
@@ -31,13 +34,9 @@ Read [MCP tools](references/mcp-tools.md) for exact schemas, error shapes, assum
 
 ## Set up or diagnose the server
 
-`zpm serve` starts MCP; invoking `zpm` alone prints help. The server discovers `.zpm/` upward from its working directory. Use `zpm init` when the project needs a new knowledge store, not merely to test connectivity.
-
-MCP configuration must pass `args: ["serve"]`. The client working directory determines project discovery. A missing project directory prevents startup; an unwritable data directory can cause degraded persistence.
+Pass `args: ["serve"]` in the [MCP client configuration](references/cli.md#mcp-client-configuration). Check the client working directory before running `zpm init`. Initialize only when the project needs a new store.
 
 Prolog source belongs in `.zpm/kb/<segment>/*.pl`; WAL files live in `.zpm/data/`; `.zpm/mounts.json` tracks mounts. The old flat `.zpm/kb/*.pl` layout needs migration into segment directories. Preserve existing data when diagnosing format incompatibilities; inspect [architecture](references/architecture.md) before planning recovery.
-
-For CLI use without MCP, command arguments and output formats, see [CLI](references/cli.md). For segment scope, read-only mounts, and manifest behavior, see [memory segments](references/memory-segments.md).
 
 ## Develop ZPM
 

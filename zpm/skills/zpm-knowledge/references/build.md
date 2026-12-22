@@ -16,7 +16,8 @@ No Rust toolchain is required. Installing Zig and a C compiler is sufficient.
 
 ```
 src/
-  main.zig              # MCP server entry point; engine init, tool registration
+  main.zig              # CLI entry point
+  cli/                  # command registration, argument mapping and dispatch
   prolog/
     engine.zig          # Public Engine API (Zig)
     ffi.zig             # extern "C" declarations matching Trealla exports
@@ -30,11 +31,10 @@ ffi/
   trealla/              # Trealla Prolog git submodule (C library)
 tests/
   functional_prolog_engine_test.sh  # end-to-end engine scenarios
-  functional_mcp_server_test.sh     # end-to-end MCP tool scenarios
+  functional_mcp_server_test.sh     # end-to-end MCP scenarios
+  functional_cli_test.sh            # CLI scenarios
   fixtures/
     family.pl           # canonical Prolog KB fixture
-examples/
-  roundtrip.zig         # full-stack demo (init -> assert -> query)
 build.zig               # Zig build script
 Makefile                # top-level targets
 ```
@@ -46,10 +46,9 @@ Makefile                # top-level targets
 | Target | Invokes | Purpose |
 |--------|---------|---------|
 | `build` | `zig build` | full binary (submodule must be initialized first) |
-| `test` | `zig build test` | Zig unit tests, including inline engine tests |
+| `test` | `zig build test` | Zig unit tests, including engine, CLI argument mapping and output |
 | `functional-test-engine` | `tests/functional_prolog_engine_test.sh` | run engine scenarios end-to-end |
-| `functional-test` | `tests/functional_mcp_server_test.sh` | run MCP tool scenarios end-to-end (invokes `zpm serve`) |
-| `roundtrip` | `examples/roundtrip.zig` | execute the full-stack demo |
+| `functional-test` | MCP, upgrade and CLI test scripts | exercise MCP and CLI tools, JSON output, diagnostics and exit codes |
 
 The Trealla submodule is compiled as part of `zig build` via the C build step in `build.zig`. No separate make target is needed to build the C library.
 
