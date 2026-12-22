@@ -19,6 +19,12 @@ For MCP clients, send the same field in `tools/call`:
 ```yaml
 method: tools/call
 params:
+  _meta:
+    io.modelcontextprotocol/protocolVersion: "2026-07-28"
+    io.modelcontextprotocol/clientInfo:
+      name: example
+      version: "1.0"
+    io.modelcontextprotocol/clientCapabilities: {}
   name: get_kb_overview
   arguments:
     sample_size: 0

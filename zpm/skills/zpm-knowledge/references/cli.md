@@ -325,6 +325,26 @@ Configure the client to spawn `zpm serve` over stdio. Supported examples cover C
 
 The process communicates exclusively over stdin/stdout. No TCP port is opened.
 
+### Manual MCP discovery
+
+Use one JSON-RPC request per line. Discover the server first, then attach the selected protocol and client metadata to every independent tool request. The server does not use the removed initialization notification flow.
+
+```yaml
+steps:
+  - name: Discover ZPM
+    shell: bash
+    run: |
+      printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}' |
+        zpm serve
+  - name: List tools with request metadata
+    shell: bash
+    run: |
+      printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"example","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}' |
+        zpm serve
+```
+
+For a complete request envelope and tool-call result rules, see [MCP lifecycle](mcp-tools.md#lifecycle).
+
 ## Breaking change: implicit server start removed
 
 Before this CLI was introduced, running the binary directly started the MCP server. That behaviour no longer exists. Any wrapper script, systemd unit, or MCP client config that invokes `zpm` without the `serve` subcommand must be updated to `zpm serve`.

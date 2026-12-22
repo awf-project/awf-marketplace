@@ -25,13 +25,27 @@ Start the server with the `serve` subcommand — running the binary without argu
 zpm serve
 ```
 
-Send a discovery request before calling tools. The server accepts empty `params` for discovery.
+Send a discovery request before calling tools. Do not send an `initialize` request or an initialization notification. The server accepts empty `params` for discovery.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}
 ```
 
 Check `result.supportedVersions` and `result.capabilities`. Read the server name and version from `result._meta["io.modelcontextprotocol/serverInfo"]`. Include the selected protocol version and client metadata in `params._meta` on each subsequent tool request. Close stdin to end the server process.
+
+Use this metadata on every independent `tools/list` and `tools/call` request. Do not rely on state from a previous request:
+
+```yaml
+params:
+  _meta:
+    io.modelcontextprotocol/protocolVersion: "2026-07-28"
+    io.modelcontextprotocol/clientInfo:
+      name: example
+      version: "1.0"
+    io.modelcontextprotocol/clientCapabilities: {}
+```
+
+Tool calls are complete when the JSON-RPC response contains `result.content`. Treat `result.isError: true` as a completed tool call whose content describes the failure; do not retry it as an unacknowledged request. Successful calls omit `isError` or set it to `false`.
 
 ## Tool Discovery
 
@@ -112,6 +126,11 @@ Clause and assumption mutations also advertise optional `memory`, with tool-spec
   "id": 100,
   "method": "tools/call",
   "params": {
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {"name": "example", "version": "1.0"},
+      "io.modelcontextprotocol/clientCapabilities": {}
+    },
     "name": "remember_fact",
     "arguments": {
       "fact": "rationale(api_v2, security)",
@@ -2534,31 +2553,29 @@ No arguments. Pass an empty object `{}`.
 Assert facts and rules, then query and trace dependencies:
 
 ```bash
-# 1. Initialize session (client handles this automatically)
+# 1. Discover the server, then send independent metadata-bearing requests.
+meta='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"example","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}'
+{
+  printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"server/discover","params":{}}'
 
-# 2. Assert facts
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remember_fact","arguments":{"fact":"human(socrates)"}}}' \
-  | ./zpm serve
+  # 2. Assert facts
+  printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"remember_fact\",\"arguments\":{\"fact\":\"human(socrates)\"}}}"
 
-# 3. Define a rule
-echo '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"define_rule","arguments":{"head":"mortal(X)","body":"human(X)"}}}' \
-  | ./zpm serve
+  # 3. Define a rule
+  printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"define_rule\",\"arguments\":{\"head\":\"mortal(X)\",\"body\":\"human(X)\"}}}"
 
-# 4. Query — returns all bindings for mortal(X)
-echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"query_logic","arguments":{"goal":"mortal(X)"}}}' \
-  | ./zpm serve
-# => [{"X":"socrates"}]
+  # 4. Query — returns all bindings for mortal(X)
+  printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"query_logic\",\"arguments\":{\"goal\":\"mortal(X)\"}}}"
 
-# 5. Assert path/2 facts for dependency tracing
-echo '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"remember_fact","arguments":{"fact":"path(b,a)"}}}' \
-  | ./zpm serve
-echo '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"remember_fact","arguments":{"fact":"path(c,a)"}}}' \
-  | ./zpm serve
+  # 5. Assert path/2 facts for dependency tracing
+  printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"remember_fact\",\"arguments\":{\"fact\":\"path(b,a)\"}}}"
+  printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"remember_fact\",\"arguments\":{\"fact\":\"path(c,a)\"}}}"
 
-# 6. Trace dependencies from "a"
-echo '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"trace_dependency","arguments":{"start_node":"a"}}}' \
-  | ./zpm serve
-# => ["b","c"]
+  # 6. Trace dependencies from "a"
+  printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"trace_dependency\",\"arguments\":{\"start_node\":\"a\"}}}"
+} | ./zpm serve
+# The tool responses are complete JSON-RPC results; query content includes {"X":"socrates"}
+# and dependency content includes ["b","c"].
 ```
 
 ## Error Response Shape
