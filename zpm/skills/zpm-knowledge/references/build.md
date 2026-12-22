@@ -2,11 +2,13 @@
 
 ZPM is a Zig binary that embeds Trealla Prolog through a C FFI git submodule. The build is orchestrated by `make`, which runs `git submodule update --init` then `zig build`.
 
+Read upstream `AGENTS.md` before editing the source checkout. `CLAUDE.md` imports it.
+
 ## Required toolchains
 
 | Tool | Source | Notes |
 |------|--------|-------|
-| Zig | as pinned by `build.zig` | standard Zig workflow |
+| Zig | minimum specified in the upstream README | use the toolchain selected by upstream CI |
 | C compiler (cc) | system package | required to compile the Trealla submodule |
 | GNU make | system package | drives the end-to-end build |
 

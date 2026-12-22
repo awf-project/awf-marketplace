@@ -5,8 +5,6 @@ description: Use ZPM to query Trealla Prolog, manage facts, rules, snapshots and
 
 # ZPM
 
-Choose one interface per project at a time.
-
 - For shell scripts or CI, use the [CLI](references/cli.md). Check the installed version and tool help before migrating scripts.
 - For MCP, use the installed tool names and schemas. Names below omit client-specific prefixes.
 
@@ -36,7 +34,7 @@ Read [MCP tools](references/mcp-tools.md) for exact schemas, error shapes, assum
 
 Pass `args: ["serve"]` in the [MCP client configuration](references/cli.md#mcp-client-configuration). Check the client working directory before running `zpm init`. Initialize only when the project needs a new store.
 
-Check the [segment directory layout](references/memory-segments.md#directory-layout) before editing Prolog source. Preserve existing data when diagnosing format incompatibilities. Inspect [architecture](references/architecture.md) before planning recovery.
+Check the [segment directory layout](references/memory-segments.md#directory-layout) before editing Prolog source. Preserve existing data when diagnosing format incompatibilities. Use [WAL recovery](references/architecture.md#wal-locking-and-recovery) for startup warnings or suspected journal damage.
 
 ## Develop ZPM
 

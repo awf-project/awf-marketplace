@@ -45,12 +45,20 @@ Rejected alternatives include serialising the full knowledge base on every write
 - Persistence is per segment. Project-scoped memories belong to one `.zpm/` directory. Global memories can be mounted in multiple projects.
 - `PersistenceManager.init` takes a WAL directory and a snapshot directory. Named segments pass the segment directory for both. See the [directory layout](memory-segments.md#directory-layout).
 - Facts and rules survive process restart without client re-loading. ADR 0001's "engine state does not survive a restart" is now scoped to the in-memory case only; the durable path is the default.
-- If WAL or snapshot I/O fails at startup (missing or non-writable `.zpm/data/`), `PersistenceManager` falls back to **degraded mode**: writes still execute against the in-memory engine, but nothing is journalled. Use `get_persistence_status` to confirm `mode == "durable"` before relying on durability.
+- If `PersistenceManager` cannot initialize persistence, the engine can accept in-memory writes in **degraded mode**.
 - **Persistence formats** — the WAL uses JSON Lines and snapshots use Prolog source. Each write is fsynced to disk. There are no size limits per clause or per journal file.
-- WAL replay is mutation-ordered and append-only. Do not edit the WAL file by hand; truncate via a `save_snapshot` followed by WAL roll-over instead.
+- Keep manual edits out of the active WAL. Use `save_snapshot` for normal WAL rollover.
 - `restore_snapshot` calls `PersistenceManager.restoreSnapshot`, which clears the selected engine with `resetUserKnowledge` before loading the snapshot. Startup recovery calls `PersistenceManager.restore` and replays the journal.
 - **Breaking persistence format**: if upgrading from a version that used the previous text-based WAL/snapshot format, delete `.zpm/data/` before starting the server. Old data is not compatible with the JSON Lines format.
 - Clause mutations journal through the target memory's persistence manager. `clear_context` journals its `retractall` entry after the engine call.
+
+### WAL locking and recovery
+
+- In `src/persistence/wal.zig`, take `flock(LOCK_EX)` on the stable `journal.lock` before opening `journal.wal` by path for append, replay, or rotation. Append with `O_APPEND`. Keep the lock file in place across rotations so overlapping processes coordinate on the same lock.
+- Replay in mutation order. At the first unparseable record or unknown operation, truncate to the last good byte offset and return success. Only the valid prefix is replayed.
+- Rotate to nanosecond-stamped `journal-*.wal` archives. In `src/persistence/manager.zig`, reap only matching archives during snapshot cleanup. Preserve `journal.wal` and `journal.lock`.
+- In `src/cli/bootstrap.zig`, warn and continue if default `PersistenceManager.restore()` fails. Propagate out-of-memory errors. Check startup logs and query expected facts when investigating incomplete recovery.
+- Verify concurrent appends, torn-tail truncation, rotation isolation, and archive cleanup with `make test`. For WAL open failure tests in the remember, update, and forget handlers, replace the fixture's journal path with a directory so the next append fails when reopening it.
 
 ## Project discovery (`src/project.zig`)
 
