@@ -10,18 +10,15 @@ ZPM embeds Trealla Prolog in a Zig MCP server over STDIO. Use the runtime's inst
 ## Query or persist knowledge
 
 1. Check `get_persistence_status` before relying on durability. In `degraded` mode writes can succeed in memory without surviving restart.
-2. Inspect `get_knowledge_schema` and query the relevant existing predicates before introducing facts or rules. Reuse the project's schema when it fits.
-3. Select the mounted segment with the optional `memory` parameter; omission targets `default`. Read-only segments reject writes. See [memory segments](references/memory-segments.md) for mounting and cross-segment reads.
+2. Use `list_memories` to select the relevant mounted segment for the feature, architecture, feedback or other project scope. For writes, choose a writable segment, falling back to `default` if appropriate. Pass the selected `memory` explicitly. See [memory segments](references/memory-segments.md) for mounting and cross-segment reads.
+3. Inspect `get_knowledge_schema` in that segment and query existing predicates before adding a fact or rule. Use `trace_dependency` for dependency chains and `explain_why` for derivations. When Tower memory is also available, keep narrative decisions and their rationale there unless the project also needs a queryable fact.
 
-For task knowledge, reuse the segment chosen by the user or coordinating agent.
-Otherwise inspect `list_memories` and existing `.zpm/kb/<segment>/` directories;
-mount the relevant existing segment, creating a project segment only if none fits.
-Share its name with delegated agents and explicitly pass `memory` for all reads,
-writes, checks, and snapshots. Keep phases and findings in that shared segment,
-using predicates and task identifiers to distinguish them. Persist through ZPM
-tools instead of writing ad hoc `.pl` files or discovery reports, unless an export
-or deliverable was requested. Let ZPM manage its persistence files; do not bypass
-read-only mounts or failed writes by silently choosing another segment.
+Reuse the segment chosen by the user or coordinating agent. Share its name with
+delegated agents and use task identifiers to distinguish phases and findings.
+If the segment is unmounted, check `.zpm/kb/<segment>/` and mount it before use.
+Create a project segment only when no existing segment fits. Respect read-only
+mounts and report failed writes. Avoid switching segments silently or creating
+ad hoc `.pl` files unless the user requests an export.
 
 Operational distinctions:
 

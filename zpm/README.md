@@ -8,6 +8,13 @@ powered by the Prolog inference engine exposed via MCP.
 Install the ZPM executable in `PATH` and Python 3 (`python3` in `PATH`), then
 follow the [marketplace installation instructions](../README.md#installation).
 The plugin bundles the MCP connection (`zpm serve`) and lifecycle hooks.
+For ZPM 0.5.0, the bundled server configuration selects MCP `2026-07-28`
+so Codex starts the stdio connection with `server/discover`. On Codex
+0.172.0, enable support for this protocol once in your Codex profile.
+
+```sh
+codex features enable mcp_2026_07_28
+```
 
 If building ZPM from source, follow the build prerequisites in the
 [ZPM repository](https://github.com/awf-project/ZPM) and expose the resulting
@@ -49,24 +56,15 @@ Then reconnect the MCP server in Claude Code with `/mcp`.
 
 ### Hooks (`hooks/hooks.json`)
 
-The bundled command hooks run a Python script shared by Claude Code and Codex.
+At `SessionStart`, the plugin tells the agent how to select a mounted memory
+and use ZPM for facts, rules and dependencies. The agent checks the segment
+schema when a task calls for it and checks persistence before saving. Ordinary
+turns finish immediately. Snapshot creation requires an explicit request.
 
-| Event | What it does |
-|-------|-------------|
-| `SessionStart` | Asks the agent to check health, select an existing task memory, inspect its schema, and share its name with delegated agents |
-| `Stop` | Reminds the agent to persist useful discoveries in the same memory through ZPM tools; skips the reminder when `stop_hook_active` is true |
-
-Agents reuse one segment per task or feature, with an explicit `memory` parameter
-for reads, writes, checks, and snapshots. Existing unmounted segments are mounted;
-a project segment is created only when none fits. Agents do not create a separate
-segment or `.pl` report for each phase, date, or finding. Requested exports and
-deliverables remain supported. Read-only mounts are respected, and unavailable
-ZPM tools do not trigger replacement knowledge files.
-
-The script does not call MCP tools directly. The agent decides whether there is
-anything worth storing; snapshot creation is not guaranteed. The continuation
-guard prevents the reminder from repeatedly blocking the end of a turn.
-Codex skips untrusted plugin hooks until you review them through `/hooks`.
+Share the selected memory name with delegated agents so they can query the
+same facts across task phases. Respect read-only mounts and use ZPM tools
+for persistence. If ZPM is unavailable, continue without creating substitute
+knowledge files.
 
 ### Commands (`commands/`)
 
@@ -156,11 +154,8 @@ session_note(finding, 'memory leak in handler').
 
 ## Data Directory
 
-ZPM manages project-local persistence by segment:
-
-- `.zpm/kb/<segment>/knowledge.pl` — segment knowledge
-- `.zpm/kb/<segment>/*.snap` — named snapshots
-- `.zpm/data/<segment>.wal` — Write-Ahead Log
-- `.zpm/mounts.json` — persisted mount list
+ZPM persists data in `.zpm/data/` (project-local):
+- `journal.wal` — Write-Ahead Log of all assert/retract operations
+- `*.pl` — Snapshot files (raw Prolog clauses)
 
 The WAL replays on server restart to restore the last known state.
