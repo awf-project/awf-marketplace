@@ -57,6 +57,14 @@ class PluginHooksTest(unittest.TestCase):
                 self.assertIsNone(self.invoke(plugin, {"hook_event_name": "Stop"}))
         self.assertEqual(list(Path(self.data).iterdir()), [])
 
+    def test_zpm_shares_task_memory(self):
+        context = self.invoke("zpm", {"hook_event_name": "SessionStart"})
+        for guidance in ("coordinating agent", "delegated agents", "read-only mounts",
+                         "get_knowledge_schema", "get_persistence_status",
+                         "without creating replacement files"):
+            with self.subTest(guidance=guidance):
+                self.assertIn(guidance, context)
+
     def test_turn_memory_key_for_each_client_and_replay(self):
         event = {"hook_event_name": "UserPromptSubmit", "session_id": "session",
                  "prompt": "private user prompt"}

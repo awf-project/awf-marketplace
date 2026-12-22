@@ -13,6 +13,13 @@ ZPM embeds Trealla Prolog in a Zig MCP server over STDIO. Use the runtime's inst
 2. Use `list_memories` to select the relevant mounted segment for the feature, architecture, feedback or other project scope. For writes, choose a writable segment, falling back to `default` if appropriate. Pass the selected `memory` explicitly. See [memory segments](references/memory-segments.md) for mounting and cross-segment reads.
 3. Inspect `get_knowledge_schema` in that segment and query existing predicates before adding a fact or rule. Use `trace_dependency` for dependency chains and `explain_why` for derivations. When Tower memory is also available, keep narrative decisions and their rationale there unless the project also needs a queryable fact.
 
+Reuse the segment chosen by the user or coordinating agent. Share its name with
+delegated agents and use task identifiers to distinguish phases and findings.
+If the segment is unmounted, check `.zpm/kb/<segment>/` and mount it before use.
+Create a project segment only when no existing segment fits. Respect read-only
+mounts and report failed writes. Avoid switching segments silently or creating
+ad hoc `.pl` files unless the user requests an export.
+
 Operational distinctions:
 
 - Omit the trailing period in MCP `fact`, `goal`, and `head`/`body` arguments; tools append it. This convention does not apply to raw Prolog source files or Engine API examples.

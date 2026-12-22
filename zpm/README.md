@@ -61,6 +61,11 @@ and use ZPM for facts, rules and dependencies. The agent checks the segment
 schema when a task calls for it and checks persistence before saving. Ordinary
 turns finish immediately. Snapshot creation requires an explicit request.
 
+Share the selected memory name with delegated agents so they can query the
+same facts across task phases. Respect read-only mounts and use ZPM tools
+for persistence. If ZPM is unavailable, continue without creating substitute
+knowledge files.
+
 ### Commands (`commands/`)
 
 Claude Code slash commands invoked with `/zpm:<name>` in the Claude Code prompt.
