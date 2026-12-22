@@ -1,15 +1,15 @@
 # Architecture
 
-ZPM pairs a Zig MCP server with a Trealla Prolog logic engine linked in-process through a C FFI git submodule. See these upstream ADRs:
+ZPM pairs a Zig MCP server with a Trealla Prolog logic engine linked in-process through a C FFI git submodule. See these upstream ADRs in the shared documentation portal:
 
-- `docs/ADR/0001-mcp-server-with-stdio-transport.md`
-- `docs/ADR/0002-scryer-prolog-via-rust-ffi-staticlib.md` (superseded by ADR 0004)
-- `docs/ADR/0003-knowledge-base-persistence-via-wal-and-snapshots.md`
-- `docs/ADR/0004-trealla-prolog-via-c-ffi-replacing-scryer.md`
-- `docs/ADR/0005-zig-cli-full-reclaim.md`
-- `docs/ADR/0006-per-segment-engines-for-memory-isolation.md`
+- [ADR 0001: MCP server with STDIO transport](https://docs.awf-project.ai/zpm/adr/0001-mcp-server-with-stdio-transport-via-mcp.zig/)
+- [ADR 0002: Scryer-Prolog via Rust FFI](https://docs.awf-project.ai/zpm/adr/0002-scryer-prolog-integration-via-rust-ffi-static-library/) (superseded by ADR 0004)
+- [ADR 0003: Knowledge-base persistence via WAL and snapshots](https://docs.awf-project.ai/zpm/adr/0003-knowledge-base-persistence-via-write-ahead-journal-and-snapshots/)
+- [ADR 0004: Trealla Prolog via C FFI](https://docs.awf-project.ai/zpm/adr/0004-trealla-prolog-via-c-ffi-replacing-scryer-prolog/)
+- [ADR 0005: Zig CLI reclaim](https://docs.awf-project.ai/zpm/adr/0005-reclaim-zig-cli-for-all-argv-parsing/)
+- [ADR 0006: Per-segment engines](https://docs.awf-project.ai/zpm/adr/0006-per-segment-prolog-engines-for-memory-isolation/)
 
-`docs/ADR/README.md` is the authoritative index. The upstream ADR text is the source of truth; this page summarizes the load-bearing conclusions for skill consumers.
+The [ADR index](https://docs.awf-project.ai/zpm/adr/) and linked portal pages are the authoritative upstream text; this page summarizes the load-bearing conclusions for skill consumers.
 
 ## ADR 0001: MCP server with STDIO transport
 
@@ -151,4 +151,4 @@ Keep Prolog-specific concerns inside `engine.zig` and below. MCP handlers should
 
 - `prolog-engine.md` for the public Engine API
 - `build.md` for toolchain, targets, and CI
-- Upstream ADRs in `docs/ADR/` for full rationale and rejected alternatives
+- [Upstream ADRs](https://docs.awf-project.ai/zpm/adr/) for full rationale and rejected alternatives
