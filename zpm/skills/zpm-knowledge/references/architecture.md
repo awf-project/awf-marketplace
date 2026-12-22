@@ -75,12 +75,19 @@ The engine hosts one or more **named segments**, each implemented as a Prolog mo
 
 ## Layer responsibilities
 
+Use `mcp.tools.textResult` for text responses in snapshot and persistence handlers. Constructing content blocks manually caused invalid union tags and crashes when rendering results.
+
 ```
-src/main.zig                 MCP dispatch, lifecycle, logging to stderr;
-                             runs project discovery, initialises
-                             MemoryRegistry, Engine, per-segment persistence
-src/cli/bootstrap.zig        reads .zpm/mounts.json on boot, auto-mounts every
-                             listed segment, creates `default` on first boot
+src/main.zig                 entry point delegating to CLI commands
+src/version.zig              shared version constant
+src/cli/init.zig             project initialization
+src/cli/serve.zig            MCP server lifecycle and STDIO transport
+src/cli/registry.zig         tool definitions shared by help and dispatch
+src/cli/app.zig              CLI application and command registration
+src/cli/tool_command.zig     tool options, argument mapping and dispatch
+src/cli/output.zig           text/JSON rendering and result exit status
+src/cli/bootstrap.zig        discovers project, starts Engine, loads mounted
+                             segments and initializes per-segment persistence
 src/cli/memory.zig           `memory create|mount|unmount|list` subcommand group
 src/project.zig              .zpm/ discovery, init, per-segment kb dir resolution,
                              *.pl auto-load into a named Prolog module
@@ -112,7 +119,7 @@ Keep Prolog-specific concerns inside `engine.zig` and below. MCP handlers should
 
 `src/tools/context.zig` exposes two functions:
 
-- `setEngine(engine: *Engine) void` — called once at server startup from `src/main.zig` after `Engine.init`.
+- `setEngine(engine: *Engine) void` — called by `src/cli/bootstrap.zig` after `Engine.init`.
 - `getEngine() *Engine` — called by each tool handler to retrieve the shared instance.
 
 **Invariants:**

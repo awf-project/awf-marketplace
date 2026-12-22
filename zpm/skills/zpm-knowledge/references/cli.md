@@ -11,7 +11,7 @@ ZPM exposes a structured command-line interface. Running the binary without argu
 | `memory create\|mount\|unmount\|list` | Manage named memory segments. See [Memory subcommand](#memory-subcommand). |
 | `upgrade` | Upgrade the ZPM binary to the latest release |
 | `version` | Print version string and exit 0 |
-| `<tool-name> [args]` | Invoke any of the 26 MCP tools directly from the shell. See [Tool subcommands](#tool-subcommands). |
+| `<tool-name> [args]` | Invoke an MCP tool directly from the shell. See [Tool subcommands](#tool-subcommands). |
 
 ## Flags
 
@@ -21,79 +21,54 @@ ZPM exposes a structured command-line interface. Running the binary without argu
 | `--format` | | Output format for tool subcommands: `text` (default) or `json` | — |
 | `--memory <name>` | | Target a specific mounted memory segment on knowledge/reasoning tool subcommands; default: `default` | — |
 
-## Usage
-
-```sh
-# Initialize a project (required once per project before serving)
-zpm init
-
-# Start the MCP server (walks up from cwd to find .zpm/)
-zpm serve
-
-# Invoke a tool directly (no MCP client required)
-zpm remember-fact "task_status(f017,done)"
-zpm query-logic "task_status(X,done)" --format json | jq '.[0].X'
-
-# Target a named memory segment (omit --memory to target `default`)
-zpm remember-fact "rationale(api_v2,security)" --memory design_decisions
-zpm query-logic "rationale(X,security)" --memory design_decisions
-
-# Print version and exit
-zpm version
-
-# Print help and exit (also the default when no arguments are given)
-zpm --help
-zpm -h
-zpm
-```
-
 ## Tool subcommands
 
-All 26 MCP tools are available as first-class CLI subcommands. Tool names use kebab-case (e.g. `remember-fact`, `query-logic`). On startup, every CLI tool subcommand reads `.zpm/mounts.json` and mounts all listed segments; the knowledge base for the targeted segment is loaded before the tool executes.
+Run `zpm --help` to list installed commands. Each invocation discovers the nearest ancestor `.zpm/` (starting in the working directory), loads mounted knowledge and starts the engine before dispatch.
+
+**Serialize access.** Stop `zpm serve` before invoking tools against the same project. Concurrent writers can corrupt the journal. Even separate segments share the mount manifest.
 
 ### Argument convention
 
-- **First required field** → positional argument (no flag prefix)
-- **Remaining fields** → `--kebab-case` flags
-- **`--memory <name>`** is accepted on every knowledge/reasoning tool subcommand. Omitting it targets `default`. Writes to a `ro`-mounted segment exit 1.
+- Convert [MCP tool and field names](mcp-tools.md) to kebab-case. Use named flags for all fields, e.g. `zpm update-fact --old-fact 'state(job,new)' --new-fact 'state(job,done)'`.
+- Check `zpm <tool-name> --help` for the installed flags. Quote Prolog terms to prevent shell expansion.
+- Use `--memory <name>` for a mounted segment on knowledge and reasoning commands. The default is `default`. Writes to read-only segments exit 1.
+
+For a writable `design_decisions` mount, keep the same segment across calls.
 
 ```sh
-# First required field is positional; additional fields are flags
-zpm remember-fact "parent(alice,bob)"
-zpm query-logic "parent(alice,X)"
-zpm save-snapshot --name "before-refactor"
-zpm restore-snapshot "before-refactor"
-zpm forget-fact "parent(alice,bob)"
-zpm assume-fact "urgent(task1)" --assumption "sprint-3"
-
-# Target a specific segment
-zpm remember-fact "rationale(api_v2,security)" --memory design_decisions
-zpm save-snapshot --name "v1" --memory design_decisions
+zpm remember-fact --fact 'rationale(api,security)' --memory design_decisions
+zpm query-logic --goal 'rationale(X,security)' --memory design_decisions
 ```
 
-### `--format` flag
+### Script a tool call
 
-| Value | Behaviour |
-|-------|-----------|
-| `text` (default) | Human-readable output on stdout |
-| `json` | Machine-readable JSON on stdout; suitable for `jq` pipelines |
+Run this CI step with Bash, ZPM and jq on PATH. Use a fresh project so the example cannot modify existing knowledge.
 
-```sh
-zpm query-logic "task_status(X,done)" --format json | jq '.[0].X'
-zpm list-snapshots --format json | jq '.[].name'
-zpm get-persistence-status --format json | jq '.mode'
+```yaml
+steps:
+  - name: Verify a persisted fact
+    shell: bash
+    run: |
+      set -euo pipefail
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"' EXIT
+      cd "$work"
+      zpm init
+      zpm get-persistence-status --format text
+      zpm remember-fact --fact 'task_status(f017,pending)'
+      zpm update-fact --old-fact 'task_status(f017,pending)' --new-fact 'task_status(f017,done)'
+      zpm query-logic --goal 'task_status(X,done)' --format json |
+        jq -er '.[0] | fromjson | .[0].X | select(. == "f017")'
+      zpm list-snapshots --format json | jq -r '.[]'
 ```
 
-### Exit codes
+### Output and exit codes
 
-| Code | Condition |
-|------|-----------|
-| 0 | Tool executed successfully |
-| 1 | Tool error, missing required argument, or no `.zpm/` found |
+- `text` (default) prints each result block on stdout. `--format json` returns an array of text strings. Decode the first string with `fromjson` for `query-logic` bindings. Read plain status and snapshot messages with `jq -r '.[]'`.
+- Exit 0 means the tool succeeded. An empty binding list is a successful query. Use `jq -e` to require a match.
+- Exit 1 indicates invalid arguments, missing project or tool failure. Check stderr for diagnostics and the exit code before parsing stdout. A handler can return an error block on stdout.
 
-Errors are written to stderr; stdout receives only the tool result.
-
-### All 26 tool subcommands
+### Tool index
 
 | Subcommand | Write | Description |
 |------------|-------|-------------|
@@ -124,15 +99,9 @@ Errors are written to stderr; stdout receives only the tool result.
 | `unmount-memory` | yes | Flush WAL, unload segment, remove from manifest; cannot unmount `default` |
 | `list-memories` | no | List all mounted segments with scope and mode |
 
-All knowledge/reasoning subcommands accept `--memory <name>`. The four `*-memory` subcommands accept their own flags — see [Memory subcommand](#memory-subcommand) for the canonical form.
-
-### Concurrency warning
-
-Tool subcommands share the same WAL journals and knowledge bases as a running `zpm serve` process. Do not invoke tool subcommands concurrently with a live server against the same `.zpm/` directory — concurrent writes will corrupt the journal. This applies per-segment: simultaneous writes to two different segments still share the same manifest and can race.
-
 ## Memory subcommand
 
-The `memory` subcommand group manages named segments. Segments survive process restart via `.zpm/mounts.json`; see `references/memory-segments.md` for the full lifecycle.
+The `memory` subcommand group manages named segments. Segments survive process restart via `.zpm/mounts.json`; see [memory segments](memory-segments.md) for the full lifecycle.
 
 | Form | Flags | Description |
 |------|-------|-------------|

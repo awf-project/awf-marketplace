@@ -78,8 +78,8 @@ When extending the FFI, preserve this error-return pattern. Errors must be surfa
 - End-to-end scenarios (query, assert, retract, load file) live in `tests/functional_prolog_engine_test.sh` and run under `make functional-test-engine`.
 - Use `tests/fixtures/family.pl` as the reference knowledge base for new tests instead of inlining clauses.
 
-## Worked example
+For an assertion followed by a variable query, run the [CLI example](cli.md#script-a-tool-call).
 
-`examples/roundtrip.zig` demonstrates the full path: init engine, assert a fact, query with a free variable, print the binding. Run it with `make roundtrip`. Expected output contains a line of the form `X = bob`.
+## Query output
 
 The `src/prolog/capture.zig` module handles stdout redirection so Trealla's query output is intercepted and parsed as JSON before being returned to the caller. This is transparent to `Engine` callers — the JSON parsing is an implementation detail of the query path.
