@@ -886,6 +886,112 @@ params:
 }
 ```
 
+## get_kb_overview
+
+Return one read-only JSON snapshot of the active knowledge base. It combines predicate discovery, active assumptions, snapshot metadata, persistence health and mounted segments, replacing several bootstrap calls with one round-trip. The tool has no `memory` selector; namespace-scoped filtering is not supported.
+
+**Annotations**: read-only, idempotent, non-destructive.
+
+### Input Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "sample_size": {
+      "type": "integer",
+      "description": "Number of sample clauses per predicate (default: 2, max: 50)"
+    }
+  },
+  "required": []
+}
+```
+
+`sample_size` defaults to `2`. Clamp values below `0` to `0` and values above `50` to `50`. Set it to `0` to omit clause samples.
+
+### Request
+
+```yaml
+jsonrpc: "2.0"
+id: 14
+method: tools/call
+params:
+  name: get_kb_overview
+  arguments:
+    sample_size: 2
+```
+
+### Response (Success)
+
+The embedded `text` value is JSON:
+
+```json
+{
+  "predicates": [
+    {
+      "functor": "parent",
+      "arity": 2,
+      "kind": "fact",
+      "count": 2,
+      "samples": ["parent(tom, bob)", "parent(bob, sue)"]
+    },
+    {
+      "functor": "ancestor",
+      "arity": 2,
+      "kind": "rule",
+      "count": 1,
+      "samples": ["ancestor(X, Y) :- parent(X, Y)"]
+    }
+  ],
+  "assumptions": {"count": 1, "names": ["infra_healthy"]},
+  "snapshots": {"count": 1, "latest": "before_refactor", "latest_at": "2026-05-17T10:42:11Z"},
+  "persistence": {"wal_pending": 2, "healthy": true},
+  "mounts": {"available": true, "count": 1, "items": [{"name": "default", "scope": "project", "mode": "rw"}]},
+  "truncated": false
+}
+```
+
+The JSON-RPC envelope contains the snapshot as `result.content[0].text`:
+
+```yaml
+jsonrpc: "2.0"
+id: 14
+result:
+  content:
+    - type: text
+      text: '{"predicates":[],"assumptions":{"count":0,"names":[]},"snapshots":{"count":0,"latest":null,"latest_at":null},"persistence":{"wal_pending":0,"healthy":false},"mounts":{"available":false,"count":0,"items":[]},"truncated":false}'
+```
+
+### Response Fields
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `predicates` | array | User-defined predicates; built-ins and system predicates are excluded. |
+| `predicates[].functor` | string | Predicate name. |
+| `predicates[].arity` | integer | Number of arguments. |
+| `predicates[].kind` | string | `fact`, `rule`, or `both`. |
+| `predicates[].count` | integer | Total fact and rule clauses. |
+| `predicates[].samples` | array of string | Up to `sample_size` rendered clauses; facts are `Head`, rules are `Head :- Body`. |
+| `assumptions.count` | integer | Number of active TMS assumptions. |
+| `assumptions.names` | array of string | Sorted, deduplicated assumption names. |
+| `snapshots.count` | integer | Number of persisted snapshots. |
+| `snapshots.latest` | string or null | Latest snapshot name, or `null` if none. |
+| `snapshots.latest_at` | string or null | Latest snapshot mtime as an ISO-8601 UTC timestamp, or `null`. |
+| `persistence.wal_pending` | integer | Best-effort count of unflushed WAL entries. |
+| `persistence.healthy` | boolean | `true` only when the persistence manager is active. |
+| `mounts.available` | boolean | Whether the memory registry is initialized. |
+| `mounts.count` | integer | Number of mounted segments. |
+| `mounts.items` | array | Mounted segments with `name`, `scope`, and `mode` (`rw` or `ro`). |
+| `truncated` | boolean | `true` when the 64 KiB output budget reduced samples. The tool reduces samples across predicates before dropping breadth. |
+
+### Errors and limits
+
+- If the Prolog engine is unavailable, return an error result with text `Prolog engine is not initialized`.
+- Keep `sample_size` at `0` for large knowledge bases or agent bootstrapping. The total output budget is 64 KiB; the handler reduces sample depth until the response fits.
+- Treat `persistence.healthy: false` as degraded, disabled or unavailable persistence. Use `get_persistence_status` when the standalone persistence contract is needed.
+
+See the [knowledge-base overview guide](knowledge-base-overview.md) for diagnostic workflows and CLI examples. Use [`get_knowledge_schema`](#get_knowledge_schema) when you need only a segment-specific predicate inventory, and `query_logic` when you need matching facts or rule results.
+
 ## forget_fact
 
 Retract the first fact in the knowledge base that unifies with the given pattern, using `retract/1` wrapped in `once/1` for deterministic single-retract semantics. Returns `ExecutionFailed` when no matching fact exists. Does not remove rules (clauses with a body).
