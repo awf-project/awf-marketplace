@@ -84,7 +84,7 @@ states:
     provider: codex
     prompt_file: "{{.awf.prompts_dir}}/skill-updater.md"
     options:
-      model: gpt-6.2-sol
+      model: gpt-5.6-luna
       allowedTools: "Read,Grep,Glob,Edit,Write,Bash,Task"
       dangerously_skip_permissions: true
     timeout: 600
