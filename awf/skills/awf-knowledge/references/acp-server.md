@@ -10,6 +10,8 @@ awf acp-serve
 
 The server reads from stdin and writes to stdout. Terminate with SIGINT/SIGTERM or by closing stdin.
 
+The ACP server does not load agent aliases from AWF configuration.
+
 ```bash
 # Smoke-test: create a session and list slash commands
 echo '{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}' | awf acp-serve
@@ -129,6 +131,8 @@ After connecting, type `/` in Claude Desktop to see all AWF workflows as slash c
 | `ACP.SESSION_NOT_FOUND` | Session ID does not exist or has expired |
 | `ACP.WORKFLOW_NOT_FOUND` | Slash command targets a workflow not in the catalog |
 | `ACP.INVALID_COMMAND` | Slash command name failed name-encoding validation |
+
+Notifier failures return a generic ACP error rather than exposing notifier inputs or adapter-specific details. Existing ACP `end_turn` behavior for shell and HTTP failures is unchanged.
 
 ## ACP vs MCP vs REST
 

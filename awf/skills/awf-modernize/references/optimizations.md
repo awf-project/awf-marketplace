@@ -15,12 +15,13 @@ Read relevant files from `../../awf-knowledge/references/` relative to this refe
 | Iteration, output retention, concurrency | `loop.md`, `configuration.md` |
 | Plugin operations and custom state types | `plugins.md`, `plugin-events.md`, `mcp-proxy.md` |
 | Config precedence, validation, CLI options | `configuration.md`, `validation.md`, `cli-commands.md`, `upgrade.md` |
+| Deadlines, cancellation, and timeout migration | `timeouts.md`, `workflow-syntax.md`, `audit-trail.md` |
 
 ## Simplifications and prerequisites
 
 - **External prompts/scripts**: propose `prompt_file` or `script_file` for substantial repeated content or an unnecessary file-loading step. Preserve preprocessing, working directory, interpreter, interpolation, and resolution from local overrides or packs. A preparation step that transforms data cannot simply be removed. `prompt`/`prompt_file` and `command`/`script_file` are mutually exclusive where supported.
 - **Roles and skills**: consider extracting repeated personas to `role:` and reusable knowledge to `skills:`. Preserve injection channel, composition, order, and resource discovery. Check the target's environment overrides and discovery chain rather than assuming role and skill discovery are identical.
-- **Templates and child workflows**: use templates for repeated state patterns and child workflows for coherent reusable flows when supported. Preserve input/output mapping, state visibility, caller routing, and pack namespacing. Template parameters resolved during loading are not interchangeable with runtime values.
+- **Templates and child workflows**: use templates for repeated state patterns and child workflows for coherent reusable flows when supported. Preserve input/output mapping, state visibility, caller routing, and pack namespacing. In nested pack calls, keep the effective pack scoped to each execution so unqualified children and `{{.awf.*}}` paths resolve in the callee's pack, then restore the caller's context. Template parameters resolved during loading are not interchangeable with runtime values.
 - **Inline failures**: simplify a dedicated terminal referenced by one failure edge only after checking message, status/exit semantics, hooks, and external references. Named `on_failure` remains valid when supported. Do not delete a shared terminal or convert a recovery path into termination.
 - **Conditional routing**: preserve ordering and first-match behavior. Matching transitions can override `on_success`, `on_failure`, and `continue_on_error`, including on timeout/error paths. A catch-all transition is not equivalent to a success fallback.
 - **Native agent steps**: a shell invocation of an agent CLI may benefit from `type: agent`, but compare custom flags, prompts, output processing, sessions, and permissions. Do not automatically introduce permission bypass options or broaden tool access.

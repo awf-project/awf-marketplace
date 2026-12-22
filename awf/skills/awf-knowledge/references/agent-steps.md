@@ -1,6 +1,10 @@
 # Agent Steps Reference
 
-Invoke AI agents (Claude, Codex, Gemini, Mistral Vibe, OpenCode, OpenAI-Compatible, GitHub Copilot) in workflows with structured prompts and response parsing.
+Invoke AI agents (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, OpenAI-Compatible, GitHub Copilot) in workflows with structured prompts and response parsing.
+
+Run and resume preflight validates agent templates and provider readiness before execution. Readiness checks do not invoke a billable model request. Provider failures must be explicit, fail closed, and redact credentials from diagnostics.
+
+Agent execution deadlines are opt-in. Omit `timeout` to inherit the caller context, use `timeout: 0` to disable only the agent-local deadline, or set a positive seconds/duration value. Parent cancellation and deadlines always win; see [Execution timeouts](timeouts.md).
 
 ## Overview
 
@@ -14,6 +18,7 @@ Agent steps integrate AI tools into AWF workflows. Define prompts as templates t
 - Multi-turn conversations via state passing (legacy)
 - Automatic JSON response parsing
 - Token usage tracking
+- Provider-reported step cost tracking
 
 ## Basic Usage
 
@@ -34,6 +39,28 @@ states:
 ```bash
 awf run workflow --input code="$(cat main.py)"
 ```
+
+## Working Directory
+
+Set `dir` when a provider must resolve a project from a specific checkout or workspace. AWF resolves the value with the same interpolation as `command`, including environment variables, state outputs, and AWF path variables. CLI providers start in that directory.
+
+```yaml
+review:
+  type: agent
+  provider: opencode
+  dir: "{{.states.fetch.Output}}/work"
+  prompt_file: prompts/review.md
+  on_success: done
+```
+
+Rules:
+
+- Apply `dir` to single-turn and `mode: conversation` agent steps.
+- Resolve `dir` before the provider starts. A missing directory fails the step at startup, like a shell step.
+- Treat `dir` as authoritative. It overrides the internal `options.working_dir` channel; do not use that option to override a step's `dir`.
+- For OpenCode with `mcp_proxy`, write the workspace configuration in this same directory so the provider sees the step's project context and local agent instructions.
+
+CLI providers use this directory to discover project files such as `AGENTS.md` and provider-specific skills.
 
 ## Providers
 
@@ -74,16 +101,32 @@ generate:
   prompt: "Generate function: {{.inputs.requirement}}"
   options:
     model: codex-mini                      # Model flag (--model)
-    dangerously_skip_permissions: true     # Maps to --yolo flag
+    sandbox: workspace-write                # Maps to --sandbox workspace-write
   timeout: 60
   on_success: next
+```
+
+Use the legacy unrestricted mode only when you intentionally want to disable Codex's sandbox and approvals:
+
+```yaml
+options:
+  dangerously_skip_permissions: true     # Maps to --yolo; do not combine with sandbox
 ```
 
 **Codex Options:**
 | Option | Type | Description |
 |--------|------|-------------|
 | `model` | string | Model to use (passed as `--model` flag) |
+| `sandbox` | string | Sandbox mode: `read-only`, `workspace-write`, or `danger-full-access` (passed as `--sandbox` to `codex exec`) |
 | `dangerously_skip_permissions` | bool | Skip permission prompts (maps to `--yolo`) |
+
+`sandbox` defaults to Codex's read-only sandbox when omitted. Use `workspace-write` for automated steps that need to edit the working directory while retaining Codex's sandbox restrictions; use `danger-full-access` only when unrestricted access is required. AWF rejects unknown values, rejects `sandbox` together with `dangerously_skip_permissions`, and rejects any `sandbox` value other than `read-only` when `mcp_proxy.intercept_builtins` is enabled. The option is placed immediately after `exec`, before any Codex subcommand or prompt.
+
+**Authentication and readiness:**
+- The `codex` CLI must be installed and authenticated before execution.
+- AWF checks `codex login status` during run/resume preflight. It accepts the exact authenticated status line from either stdout or stderr and tolerates accompanying warnings on either stream.
+- API-key authentication is valid. AWF rejects a failed status command, malformed status output, or contradictory authenticated and unauthenticated statuses.
+- Readiness failures occur before provider execution and do not consume conversation input or create an audit start event. See [Validation - Execution Preflight](validation.md#execution-preflight).
 
 > `temperature` and `max_tokens` are **not forwarded** to the Codex CLI.
 
@@ -124,6 +167,10 @@ refactor:
   prompt: "Refactor: {{.inputs.code}}"
   options:
     model: anthropic/claude-sonnet-4-5    # Optional: model identifier
+    agent: plan                            # Optional: OpenCode agent
+    files:
+      - "{{.inputs.workdir}}/review.diff" # Attach up to 100 files
+    archived: true                         # Keep scripted sessions out of the session list
   timeout: 120
   on_success: next
 ```
@@ -132,8 +179,69 @@ refactor:
 | Option | Type | Description |
 |--------|------|-------------|
 | `model` | string | Model identifier (passed as `--model` flag) |
+| `agent` | string | OpenCode agent (passed as `--agent`); required when `permissions` is set |
+| `files` | list of strings | Files attached with `--file=<path>`; maximum 100 entries |
+| `archived` | bool | Pass `--archived` so the scripted session is omitted from OpenCode's session list |
+| `fork` | bool | On session resume, pass `--fork` before `-s <sessionID>` to branch instead of appending to the existing session; ignored when no session is available |
+| `permissions` | `deny`/`allow` string or ordered list | OpenCode permission rules; see below |
+
+Use `permissions` to restrict tools for this step. A single action (`permissions: deny`) applies to every tool. For ordered rules, use a list of one-key mappings: OpenCode applies the last matching rule, and YAML mappings do not preserve the order needed for this behavior. The rules are applied globally and to the selected `agent`, so `agent` is required. AWF runs `opencode run --standalone` when permissions are configured so the step's `OPENCODE_CONFIG_CONTENT` is read instead of using a shared background server.
+
+```yaml
+review:
+  type: agent
+  provider: opencode
+  prompt: "Review the attached diff."
+  options:
+    agent: plan
+    files: ["{{.inputs.workdir}}/review.diff"]
+    archived: true
+    permissions:
+      - "*": deny
+      - read: allow
+      - grep: allow
+      - bash:
+          - "*": deny
+          - "git status": allow
+  on_success: done
+```
+
+The prompt is passed after `--`, so a prompt beginning with `-` is treated as text. `system_prompt` and a resolved `role` are inlined into the first OpenCode message, including single-turn steps. Conversation steps resolve their agent options with the same interpolation as single-turn steps. Do not expect Claude Code options such as `framework`, `verbose`, or `output_dir` to become OpenCode CLI flags; AWF leaves them out of the provider command. `verbose` must be a boolean and `output_dir` a string when supplied, but neither changes OpenCode invocation.
+
+Set `fork: true` when a resumed OpenCode step should start a new branch so the prior attempt remains independently comparable or retryable. AWF adds `--fork` only when it also has a session ID to resume; `fork: false` and an omitted option append to the existing session as usual.
 
 > OpenCode format mapping: `output_format: text` or `default` maps to `--format default`; all other values (including when `output_format` is omitted) map to `--format json`. `temperature` and `max_tokens` are not forwarded. Text extraction from the NDJSON stream is unconditional: clean text is always extracted regardless of `output_format`, so `output_format: json` works correctly even when lifecycle hooks inject extra NDJSON events (e.g. SessionStart) ahead of the result.
+
+#### OpenCode authentication
+
+Before running an OpenCode agent, AWF checks authentication without starting a model:
+
+1. Run `opencode auth list --format json` and accept the provider as ready when the JSON contains one or more stored connections.
+2. If the CLI rejects `--format`, fall back to parsing the legacy text output and its credential count.
+3. Treat malformed output, an unauthenticated result, or a failed command as not ready.
+
+Readiness failures stop `awf run` or `awf resume` before provider execution, stdin consumption, state mutation, or an audit start event. Authenticate OpenCode first, then run a workflow such as:
+
+```yaml
+name: opencode-review
+version: "1.0.0"
+inputs:
+  - name: path
+    type: string
+    required: true
+states:
+  initial: review
+  review:
+    type: agent
+    provider: opencode
+    prompt: "Review {{.inputs.path}}"
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+See [Validation - Execution Preflight](validation.md#execution-preflight) for the preflight boundary.
 
 ### GitHub Copilot
 
@@ -170,6 +278,7 @@ analyze:
 
 **Authentication and requirements:**
 - The `copilot` CLI binary must be installed and authenticated with a GitHub Copilot subscription
+- Non-interactive preflight is unsupported for GitHub Copilot; AWF rejects it before provider execution rather than attempting an interactive launch.
 - System prompt is inlined for the first turn — the Copilot CLI provides no `--system-prompt` flag
 - Multi-turn session resume uses `--resume=<session-id>`
 - Output is JSONL streaming; AWF parses `assistant.message` (complete message) and `tool.execution_start` events for display — `assistant.message_delta` (streaming chunks) is silently ignored to prevent duplicated output
@@ -220,6 +329,7 @@ analyze:
 
 **Authentication and requirements:**
 - The `vibe` CLI binary must be installed, on `PATH`, and authenticated.
+- Non-interactive preflight is unsupported for Mistral Vibe; AWF rejects it before provider execution rather than attempting an interactive launch.
 - `mcp_proxy` is supported. Use unprefixed AWF tool names in YAML; see [MCP Proxy Reference](mcp-proxy.md#example-mistral-vibe-tool-names) for Vibe config isolation and tool-name prefixing.
 
 **MCP example:**
@@ -259,6 +369,49 @@ follow_up:
 
 > `temperature` and `max_tokens` are **not forwarded** to the Vibe CLI.
 
+### pi
+
+Use the pi coding agent CLI as an AWF provider:
+
+```yaml
+review:
+  type: agent
+  provider: pi
+  prompt: "Review {{.inputs.path}} for correctness and security issues."
+  options:
+    model: claude-sonnet-4-5
+    provider: anthropic
+    thinking: medium
+    allowed_tools:
+      - read
+      - grep
+    denied_tools:
+      - bash
+  on_success: done
+```
+
+**pi options:**
+
+| Option | Type | Required | Description |
+|--------|------|----------|-------------|
+| `model` | string | Yes | pi model target; required for readiness and provider selection |
+| `provider` | string | No | pi provider name |
+| `thinking` | string | No | pi thinking level |
+| `allowed_tools` | list of strings | No | pi tools to allow |
+| `denied_tools` | list of strings | No | pi tools to deny |
+
+AWF invokes pi as `pi --mode json [flags] -- <prompt>` and stores the last assistant reply, according to pi's final-answer rule, in `Output`. A prompt beginning with `@` is prefixed with a space so pi does not interpret it as a file attachment. `system_prompt` is inlined into the first message; it is not passed as a file path.
+
+Tool options map as follows:
+
+- An `allowed_tools` list without an `mcp__` entry adds `--no-mcp`.
+- An empty `allowed_tools` list adds `--no-tools`.
+- `mcp_proxy` is not supported with pi and fails option validation; AWF does not inject or silently ignore it.
+
+pi may exit successfully even when its response fails. AWF fails the step when the final reply ends with `error`, `aborted`, or `length`, or when pi reports an aborted `agent_settled` event. Token usage and cost sum all assistant messages in the run.
+
+For session tracking, AWF reads the session ID from pi's leading `session` record and resumes with `--session <id>`. If no ID is available, the next turn starts a new session. AWF does not use `--continue`, which could select an unrelated latest session in the working directory. pi readiness runs `pi auth check --json`; set `model` so the check has its required target.
+
 ### OpenAI-Compatible Provider
 
 For any backend that speaks the Chat Completions API (OpenAI, Ollama, vLLM, Groq, LM Studio):
@@ -293,6 +446,29 @@ my_ai:
 - Structured HTTP error mapping: 401 (auth), 429 (rate limit), 5xx (server), timeout (deadline)
 - Response body limited to 10MB
 - API keys never logged or exposed in error messages
+- Preflight resolves `base_url`, `model`, and API-key configuration consistently and rejects invalid option values before execution.
+
+```yaml
+name: provider-preflight
+version: "1.0.0"
+inputs:
+  - name: path
+    type: string
+    required: true
+states:
+  initial: review
+  review:
+    type: agent
+    provider: openai_compatible
+    prompt: "Review {{.inputs.path}}"
+    options:
+      base_url: "http://localhost:11434/v1"
+      model: llama3
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
 
 > **Breaking Change (v0.6.6)**: `provider: custom` has been removed. Workflows using `provider: custom` will fail validation with migration guidance to use `provider: openai_compatible` instead. The `command` field on agent steps has also been removed.
 
@@ -339,9 +515,33 @@ options:
 
 Run `awf validate <workflow>` to catch model name errors before execution. See [Validation Reference](validation.md#model-validation) for full details.
 
-## Dynamic Provider Selection
+## Provider aliases and dynamic selection
 
-The `provider` field supports template expressions, enabling runtime provider selection via workflow inputs:
+The `provider` field can be an alias from [configuration](configuration.md#agent-aliases) or a template expression resolved from workflow inputs. AWF resolves templates, checks configured aliases, then looks up the resulting built-in provider. After resolution, execution uses the real provider name and merged options.
+
+Use an alias when each user or project should select the provider without changing the workflow:
+
+```yaml
+# .awf/config.yaml
+agents:
+  reviewer:
+    provider: claude
+    options:
+      model: opus
+```
+
+```yaml
+states:
+  review:
+    type: agent
+    provider: reviewer
+    prompt: "Review {{.inputs.path}}"
+    options:
+      allowed_tools: "Read,Grep"
+    on_success: done
+```
+
+For input-driven selection, use a template expression:
 
 ```yaml
 name: flexible-analysis
@@ -371,9 +571,10 @@ awf run flexible-analysis --input agent=gemini --input code="$(cat main.go)"
 ```
 
 **Behavior:**
-- The expression is resolved before the provider registry lookup
+- The expression is resolved before alias and provider lookup
+- Configured aliases are checked before exact built-in provider names; see [Agent aliases](configuration.md#agent-aliases)
 - An unresolvable template expression fails with a resolution error that includes the step name
-- A resolved value not found in the registry fails with a "provider not found" error that includes both the step name and the resolved value
+- An alias provider that is not a built-in provider, or a resolved value not found in the registry, fails with a "provider not found" error that includes the step name and resolved value
 - Literal provider names (e.g., `provider: claude`) continue to work unchanged
 
 ## Prompt Templates
@@ -405,6 +606,45 @@ review:
 - `{{.states.step_name.JSON}}` - Parsed JSON from `output_format: json` (explicit)
 - `{{.env.VAR_NAME}}` - Environment variables
 - `{{.workflow.id}}` - Execution ID
+
+## Option Template Interpolation
+
+Interpolate every string value in an agent step's `options` with the same context as the prompt. AWF resolves strings recursively inside nested maps and lists before passing options to the provider. Use this for environment-dependent endpoints, input-selected models, headers, and provider-specific nested values.
+
+```yaml
+name: configured-agent
+version: "1.0.0"
+
+inputs:
+  - name: model
+    type: string
+    required: true
+  - name: request_id
+    type: string
+    required: true
+
+states:
+  initial: analyze
+  analyze:
+    type: agent
+    provider: openai_compatible
+    prompt: "Analyze the supplied request."
+    options:
+      base_url: "{{.env.OPENAI_BASE_URL}}"
+      model: "{{.inputs.model}}"
+      headers:
+        X-Request-ID: "{{.inputs.request_id}}"
+      metadata:
+        tags:
+          - "workflow={{.workflow.name}}"
+          - "request={{.inputs.request_id}}"
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+The provider receives resolved values, not the template expressions. Transcript metadata also uses the resolved model value.
 
 ## External Prompt Files
 
@@ -657,6 +897,7 @@ audit:
 | Field | Type | Description |
 |-------|------|-------------|
 | `enabled` | bool | Activate MCP proxy for this step |
+| `intercept_builtins` | bool | Route builtin tool calls through the proxy; with Codex, this forces the provider's sandbox to `read-only` |
 | `allowed_tools` | list of strings | Tool names the agent may invoke |
 | `plugin_bindings` | list | Plugin-provided tools to expose |
 | `plugin_bindings[].plugin` | string | Plugin ID (must be installed and enabled) |
@@ -704,13 +945,15 @@ Agent responses are captured in state:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `Output` | string | Extracted assistant text for all CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, GitHub Copilot); API response text for `openai_compatible`. Cleaned further if `output_format` is set. |
+| `Output` | string | Extracted assistant text for all CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot); API response text for `openai_compatible`. Cleaned further if `output_format` is set. |
 | `Response` | object | Parsed JSON response — populated heuristically for ALL providers when `Output` is valid JSON. No `output_format: json` required. |
 | `JSON` | object | Parsed JSON from `output_format: json` (explicit, see [Output Formatting](#output-formatting)) |
 | `TokensInput` | int | Input tokens (real count from provider, or fallback estimate) |
 | `TokensOutput` | int | Output tokens (real count from provider, or fallback estimate) |
 | `TokensEstimated` | bool | `true` when provider did not emit token data (`len/4` fallback used) |
 | `TokensUsed` | int | Aggregate token count (legacy; prefer `TokensInput`/`TokensOutput`) |
+| `Model` | string | Model identifier reported by the provider; empty when unavailable. Persisted state omits the JSON field when empty. Not available through template interpolation. |
+| `CostUSD` | float | Provider-reported cost in US dollars; the template value is `0` when billing is unavailable. Serialized state preserves whether the provider explicitly reported that zero. |
 | `ExitCode` | int | 0 for success |
 
 **Per-provider token sources:**
@@ -722,11 +965,42 @@ Agent responses are captured in state:
 | `codex` | `turn.completed` event `usage` |
 | `github_copilot` | `assistant.message` event `outputTokens` |
 | `mistral_vibe` | Provider event usage when emitted; otherwise fallback estimate |
-| `opencode` | `step_finish` event `part.tokens` |
+| `opencode` | `step_finish` event `part.tokens` and `part.cost` |
+| `pi` | Sum of usage and cost from every assistant message |
 | `openai_compatible` | API `usage` response fields |
 | Any (no data emitted) | Fallback: `len(output)/4`; sets `TokensEstimated: true` |
 
-**Example: using token fields in a downstream step:**
+Providers may report the model used for the step. AWF copies that identifier into `Model` and persists it for ordinary, resumable, and interactive agent steps. Claude extracts the model from its `init` event independently of the `result` event's usage, so a missing or malformed usage object does not erase a valid reported model. Providers that do not report a model leave `Model` empty, and JSON state omits the field. `Model` is persisted execution metadata only: do not use it in workflow templates. It is not included in transcript payloads or SSE step frames.
+
+Provider billing is copied from the provider usage record into `CostUSD`. A provider that explicitly reports zero is different from one that reports no price: persisted workflow state, transcript payloads, facade events, and SSE include `cost_usd: 0` only for the former and omit the field for the latter. Do not infer price from token counts.
+
+### Partial results on provider failure
+
+If a CLI provider emits usable output, usage, or cost before exiting with an error, AWF keeps that partial result and fails the step. Claude is stricter when its usage is missing or malformed: AWF keeps the partial `Output` and independently reported `Model`, but discards unreliable usage and cost metadata. Do not infer token counts or cost from a failed Claude step when usage was discarded. Handle the step's failure route while using retained output for diagnostics or reporting.
+
+```yaml
+states:
+  review:
+    type: agent
+    provider: claude
+    prompt: "Review {{.inputs.path}}"
+    on_failure: report_partial
+    # If Claude reports an init model but malformed usage, persisted state keeps
+    # the model and partial output; unreliable token and cost metadata is dropped.
+
+  report_partial:
+    type: step
+    command: |
+      echo "retained output: {{.states.review.Output}}"
+      echo "retained cost: {{.states.review.CostUSD}}"
+    on_success: failed
+
+  failed:
+    type: terminal
+    status: failure
+```
+
+**Example: use token and cost fields in a downstream step:**
 
 ```yaml
 analyze:
@@ -741,6 +1015,7 @@ report:
     echo "Input tokens: {{.states.analyze.TokensInput}}"
     echo "Output tokens: {{.states.analyze.TokensOutput}}"
     echo "Estimated: {{.states.analyze.TokensEstimated}}"
+    echo "Cost USD: {{.states.analyze.CostUSD}}"
   on_success: done
 ```
 
@@ -766,7 +1041,7 @@ process:
   on_success: done
 ```
 
-This works for Claude, Codex, Gemini, Mistral Vibe, OpenCode, GitHub Copilot, and `openai_compatible`. Use `{{.states.step.Response.field}}` to access parsed fields directly. For guaranteed JSON validation and fence-stripping, use `output_format: json` and access via `{{.states.step.JSON.field}}`.
+This works for Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot, and `openai_compatible`. Use `{{.states.step.Response.field}}` to access parsed fields directly. For guaranteed JSON validation and fence-stripping, use `output_format: json` and access via `{{.states.step.JSON.field}}`.
 
 ## Output Formatting
 
@@ -850,7 +1125,7 @@ save_code:
 
 #### No Format (Default)
 
-Omit `output_format` for backward compatibility. For all CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, GitHub Copilot), extracted assistant text is stored in `{{.states.step_name.Output}}` — never raw NDJSON. For the `openai_compatible` provider, the API response text is returned directly. If the extracted text is valid JSON, `{{.states.step_name.Response}}` is populated automatically regardless of `output_format`.
+Omit `output_format` for backward compatibility. For all CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot), extracted assistant text is stored in `{{.states.step_name.Output}}` — never raw NDJSON. For the `openai_compatible` provider, the API response text is returned directly. If the extracted text is valid JSON, `{{.states.step_name.Response}}` is populated automatically regardless of `output_format`.
 
 ### Error Handling
 
@@ -877,7 +1152,7 @@ handle_json_error:
 
 ### Lifecycle Hook Compatibility
 
-All CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, GitHub Copilot) extract clean text from the NDJSON stream unconditionally before passing output to `applyOutputFormat`. This means `output_format: json` works correctly even when tools that inject lifecycle events into the NDJSON stream (e.g. claude-mem, superpowers, zpm SessionStart hooks) are active. Previously, these extra events caused an `invalid JSON: invalid character '{' after top-level value` error because the raw multi-document stream was passed directly to JSON validation.
+All CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot) extract clean text from the NDJSON stream unconditionally before passing output to `applyOutputFormat`. This means `output_format: json` works correctly even when tools that inject lifecycle events into the NDJSON stream (e.g. claude-mem, superpowers, zpm SessionStart hooks) are active. Previously, these extra events caused an `invalid JSON: invalid character '{' after top-level value` error because the raw multi-document stream was passed directly to JSON validation.
 
 If you see this error on an older AWF binary, upgrade AWF. No workflow YAML changes are required.
 
@@ -917,7 +1192,7 @@ When `--verbose` is active and `output_format` is `text` or omitted, each tool i
 ```
 
 - Tool arguments are truncated to 40 characters.
-- All providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, OpenAI-Compatible, GitHub Copilot) emit markers through the same pipeline.
+- All providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, OpenAI-Compatible, GitHub Copilot) emit markers through the same pipeline.
 - `output_format: json` bypasses event parsing entirely — raw NDJSON passes through unchanged and `--verbose` has no effect.
 
 ### Behavior Details
@@ -939,7 +1214,7 @@ command: echo "{{.states.analyze.DisplayOutput}}"
 command: echo "{{.states.analyze.Output}}"
 ```
 
-`state.Output` always contains the extracted assistant text for use in subsequent step templates, independent of what was displayed on the terminal. For all CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, GitHub Copilot) this is clean text extracted from the NDJSON stream — never raw wire format.
+`state.Output` always contains the extracted assistant text for use in subsequent step templates, independent of what was displayed on the terminal. For all CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot) this is clean text extracted from the NDJSON stream — never raw wire format.
 
 ### Example: Streaming a JSON Agent Response
 
@@ -1009,6 +1284,8 @@ step2:
     continue_from: step1  # resumes step1's session
   on_success: done
 ```
+
+Seed a session obtained outside the workflow with `conversation.session`; see [Conversation Mode - Seed a session](conversation-steps.md#seed-a-session) for interpolation and provider constraints.
 
 **3. State passing** — chain agent steps via template interpolation (no session continuity):
 
@@ -1267,7 +1544,7 @@ prompt: "{{.states.step.Output}}"
 when: "states.step.ExitCode == 0"
 ```
 
-**State properties (uppercase):** `.Output`, `.Stderr`, `.ExitCode`, `.Status`, `.Response`, `.JSON`, `.TokensInput`, `.TokensOutput`, `.TokensEstimated`, `.TokensUsed`
+**Persisted state properties (uppercase):** `.Output`, `.Stderr`, `.ExitCode`, `.Status`, `.Response`, `.JSON`, `.TokensInput`, `.TokensOutput`, `.TokensEstimated`, `.TokensUsed`, `.Model`, `.CostUSD`. `Model` is persisted metadata and is not available through template interpolation.
 
 **Loop context (PascalCase):** `.Item`, `.Index`, `.Index1`, `.First`, `.Last`, `.Length`, `.Parent`
 

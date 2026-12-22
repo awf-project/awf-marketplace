@@ -91,7 +91,8 @@ Code review focus:
 The role body is injected as the agent's system prompt before execution:
 
 - All three execution paths (single-turn, resumable, conversation mode) apply role injection
-- For CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, GitHub Copilot), the system prompt is passed through provider-specific prompt or config handling
+- For CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot), the system prompt is passed through provider-specific prompt or config handling
+- For OpenCode, AWF inlines the composed `system_prompt` (including a resolved role) into the first message for single-turn and conversation steps; it is not dropped on the first turn
 - For `openai_compatible`, the system prompt is sent as a `system` role message in the conversation
 
 ## Composition with `system_prompt:`

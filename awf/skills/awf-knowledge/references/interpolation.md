@@ -4,6 +4,8 @@ Go template syntax: `{{.var}}`
 
 ## Variable Categories
 
+Agent option strings use these variables too. AWF resolves every string in an agent state's `options` recursively through nested maps and lists before provider execution; non-string values remain unchanged. See [Agent Steps - Option Template Interpolation](agent-steps.md#option-template-interpolation).
+
 ### Inputs
 
 ```yaml
@@ -21,6 +23,8 @@ State property names must be uppercase (Go template convention):
 {{.states.step_name.TokensOutput}}      # Output tokens (agent steps; real count or fallback estimate)
 {{.states.step_name.TokensEstimated}}   # true when provider did not emit token data (len/4 fallback)
 {{.states.step_name.TokensUsed}}        # Aggregate token count (legacy; prefer TokensInput/TokensOutput)
+{{.states.step_name.CostUSD}}           # Provider-reported cost in US dollars; template value is zero when unavailable
+{{.states.step_name.SessionID}}         # Provider session ID; empty when the step has no conversation
 {{.states.step_name.Response.field}}    # Parsed field — heuristic for ALL providers when Output is valid JSON
 {{.states.step_name.JSON.field}}        # Parsed field from output_format: json (explicit, with fence-stripping)
 ```
@@ -66,7 +70,7 @@ On POSIX systems, exit codes are typically 0-255. Exit code 0 indicates success;
 For `type: agent` steps, additional fields are available:
 
 ```yaml
-# Extracted assistant text (all CLI providers); API response text for openai_compatible
+# Extracted assistant text (all CLI providers, including pi); API response text for openai_compatible
 # Further cleaned if output_format is set
 command: echo "{{.states.analyze.Output}}"
 
@@ -86,6 +90,9 @@ command: echo "Estimated: {{.states.analyze.TokensEstimated}}"
 
 # Aggregate token count (legacy)
 command: echo "Tokens: {{.states.analyze.TokensUsed}}"
+
+# Provider-reported cost in US dollars (zero when unavailable)
+command: echo "Cost USD: {{.states.analyze.CostUSD}}"
 ```
 
 **Token fields per provider:**
@@ -96,9 +103,14 @@ command: echo "Tokens: {{.states.analyze.TokensUsed}}"
 | `gemini` | `result` event `stats` | `false` |
 | `codex` | `turn.completed` event `usage` | `false` |
 | `github_copilot` | `assistant.message` event `outputTokens` | `false` |
+| `pi` | Sum of usage from every assistant message | `false` |
 | `opencode` | `step_finish` event `part.tokens` | `false` |
 | `openai_compatible` | API `usage` response fields | `false` |
 | Any (no data emitted) | Fallback: `len(output)/4` | `true` |
+
+`Model` is copied from provider metadata when available and persisted in serialized workflow state. It is not exposed through template interpolation, transcript payloads, or SSE frames. Use provider configuration or external execution metadata when a workflow needs to report the requested model.
+
+`CostUSD` is copied from provider billing metadata when available. The template value is `0` when billing is unavailable, but serialized workflow state, transcript payloads, facade events, and SSE distinguish unavailable pricing from an explicitly reported zero: omit `cost_usd` only when no price was reported.
 
 When `TokensEstimated` is `true`, the values are rough approximations. Use conditionals to guard token-sensitive logic:
 
@@ -126,7 +138,7 @@ Two fields provide structured access to agent output. Use `Response` when the ag
 **`Response` — automatic heuristic (no `output_format` required):**
 
 ```yaml
-# Works for Claude, Codex, Gemini, OpenCode, GitHub Copilot, openai_compatible
+# Works for Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot, openai_compatible
 # Agent output: {"issues": ["buffer overflow"], "severity": "high", "count": 2}
 
 process:
@@ -195,6 +207,17 @@ Use `Output` for the raw JSON string, `Response.field` for individual parsed fie
 
 ### Conversation State Outputs
 
+Read the provider session ID directly from a completed agent step when a later
+step needs to record, report, or send it elsewhere. Steps without a conversation
+resolve `SessionID` to an empty string.
+
+```yaml
+save_session:
+  type: step
+  command: echo "{{.states.review.SessionID}}" > session-id.txt
+  on_success: done
+```
+
 For agent steps with `mode: conversation`, conversation state uses Go-style field names:
 
 ```yaml
@@ -256,6 +279,8 @@ Access system directories configured per XDG standards:
 {{.awf.skills_dir}}      # First active skills directory (.awf/skills/ if it exists, otherwise first non-empty discovery dir)
 ```
 
+AWF recognizes `awf` as a built-in template namespace during validation. Use its directory variables in commands, working directories, script paths, and prompt paths. Validation accepts the reference without resolving the injected path; AWF resolves the directory at runtime. An unknown namespace remains a validation error.
+
 Examples:
 ```yaml
 analyze:
@@ -268,6 +293,20 @@ deploy:
   type: step
   script_file: "{{.awf.scripts_dir}}/deploy.sh"
   on_success: done
+```
+
+This workflow can pass `awf validate` even when the runtime directory or script is unavailable. Runtime execution still fails if the resolved file cannot be found or read:
+
+```yaml
+states:
+  initial: deploy
+  deploy:
+    type: step
+    command: "{{.awf.scripts_dir}}/deploy.sh"
+    on_success: done
+  done:
+    type: terminal
+    status: success
 ```
 
 #### Local-Before-Global Resolution
@@ -301,13 +340,15 @@ This applies only to `prompts_dir` and `scripts_dir`. Other AWF directory variab
 
 #### 3-Tier Resolution Inside Pack Workflows
 
-When a workflow is executed via `awf run <pack>/<workflow>`, the resolution for `{{.awf.prompts_dir}}` and `{{.awf.scripts_dir}}` extends to **3 tiers**:
+When a workflow is executed via `awf run <pack>/<workflow>`, resumed after a top-level pack run, or entered through a nested pack call, the resolution for `{{.awf.prompts_dir}}` and `{{.awf.scripts_dir}}` extends to **3 tiers**. Each execution uses its effective pack; a nested child can therefore select a different pack from its caller. Resume uses the pack name saved with the execution state; the command does not need a pack argument.
 
-1. **User override** — `.awf/prompts/<pack-name>/` in the current project directory (highest priority)
-2. **Pack embedded** — the pack's own `prompts/` directory (installed with the pack)
-3. **Global XDG** — `$XDG_CONFIG_HOME/awf/prompts/` (lowest priority fallback)
+1. **User override** — `.awf/prompts/<pack-name>/` or `.awf/scripts/<pack-name>/` in the current project directory (highest priority)
+2. **Pack embedded** — the effective pack's own `prompts/` or `scripts/` directory (installed with the pack)
+3. **Global XDG** — `$XDG_CONFIG_HOME/awf/prompts/` or `$XDG_CONFIG_HOME/awf/scripts/` (lowest priority fallback)
 
 No new template variables are introduced — `{{.awf.prompts_dir}}` and `{{.awf.scripts_dir}}` automatically use 3-tier resolution when a pack name is in context.
+
+The lookup is per file, not per directory. If `.awf/scripts/<pack-name>/foo.sh` exists but `helper.sh` does not, `foo.sh` uses the override and `helper.sh` falls through to the embedded pack script. Apply this effective-pack lookup to `command`, `dir`, `script_file`, and `prompt_file` fields. Returning from a child restores the caller's context, and parallel branches keep their contexts isolated.
 
 ```
 .awf/

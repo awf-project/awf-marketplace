@@ -7,7 +7,9 @@ Loop control flow in AWF workflows: while loops, for-each loops, and transitions
 - [Overview](#overview)
 - [While Loops](#while-loops)
 - [For-Each Loops](#for-each-loops)
+- [Operations in Loop Bodies](#operations-in-loop-bodies)
 - [Transitions Within Loop Bodies](#transitions-within-loop-bodies)
+- [Handled Failure Transitions](#handled-failure-transitions)
 - [Loop Context Variables](#loop-context-variables)
 - [Nested Loops](#nested-loops)
 - [Memory Management](#memory-management)
@@ -26,7 +28,36 @@ AWF supports two loop types:
 Loops support transitions within body steps:
 - **Intra-body transitions** - Skip steps within current iteration
 - **Early exit** - Break out of loop before completion
-- **Error handling** - Retry patterns with `on_failure`
+- **Handled failures** - Route failed steps to another step in the same body
+
+For workflow graph analysis, loop body steps are ordinary reachable states. The graph expands a loop as the loop state followed by its body steps, then follows `on_complete`. Set `on_complete` when the loop has a post-loop target; it takes precedence over `on_success` for the loop's default continuation. `on_success` remains the fallback when `on_complete` is absent.
+
+```yaml
+states:
+  initial: process_files
+
+  process_files:
+    type: for_each
+    items: '["a.txt", "b.txt"]'
+    body:
+      - validate_file
+      - process_file
+    on_complete: summarize
+
+  validate_file:
+    type: step
+    command: test -f "{{.loop.Item}}"
+
+  process_file:
+    type: step
+    command: ./process.sh "{{.loop.Item}}"
+
+  summarize:
+    type: terminal
+    status: success
+```
+
+This workflow's graph includes `process_files -> validate_file`, `process_files -> process_file`, and `process_files -> summarize`. Validation therefore treats both body states and `summarize` as reachable, and execution order lists the body immediately after `process_files` before the post-loop target.
 
 ## While Loops
 
@@ -58,6 +89,8 @@ my_loop:
 | `on_complete` | string | No | - | Next state after loop |
 | `on_failure` | string | No | - | Next state on failure |
 
+`on_complete` is the preferred default continuation for graph traversal and runtime control flow. Use `on_success` only as a fallback for workflows that omit `on_complete`.
+
 ### Execution Flow
 
 1. Evaluate `while` - if false, skip loop
@@ -67,6 +100,8 @@ my_loop:
    - Check `break_when` after body completes
    - Exit if true or `max_iterations` reached
 3. Transition to `on_complete`
+
+The loop state is followed by each declared body state in graph execution order. After the body, continue to `on_complete`; if it is omitted, use `on_success` when present.
 
 ### Example: Retry Until Success
 
@@ -148,6 +183,78 @@ deploy_to_env:
   on_success: deploy_all
 ```
 
+## Operations in Loop Bodies
+
+Loop body states use the same step dispatcher as top-level states. Declare an `operation` state in the workflow and reference it from either a `for_each` or `while` body. Loop context variables are available in operation inputs; `for_each` inputs can use `{{.loop.Item}}` for the current item.
+
+```yaml
+name: label-issues
+version: "1.0.0"
+
+inputs:
+  - name: repository
+    type: string
+    required: true
+
+states:
+  initial: each_issue
+
+  each_issue:
+    type: for_each
+    items: [101, 102]
+    body:
+      - add_label
+    on_complete: done
+
+  add_label:
+    type: operation
+    operation: github.add_labels
+    inputs:
+      repo: "{{.inputs.repository}}"
+      number: "{{.loop.Item}}"
+      labels: ["triaged"]
+
+  done:
+    type: terminal
+    status: success
+```
+
+Operations also execute in a `while` body:
+
+```yaml
+name: mark-issue
+version: "1.0.0"
+
+inputs:
+  - name: issue_number
+    type: integer
+    required: true
+
+states:
+  initial: mark_loop
+
+  mark_loop:
+    type: while
+    break_when: 'states.add_label.ExitCode == 0'
+    max_iterations: 1
+    body:
+      - add_label
+    on_complete: done
+
+  add_label:
+    type: operation
+    operation: github.add_labels
+    inputs:
+      number: "{{.inputs.issue_number}}"
+      labels: ["triaged"]
+
+  done:
+    type: terminal
+    status: success
+```
+
+Use the normal [Operation State](workflow-syntax.md#operation-state) contract for operation names, inputs, outputs, and failure routing. Plugin availability and operation validation still apply before execution.
+
 ## Transitions Within Loop Bodies
 
 Body steps can define transitions to control execution flow.
@@ -157,19 +264,59 @@ Body steps can define transitions to control execution flow.
 | Action | Condition | Result |
 |--------|-----------|--------|
 | Intra-body jump | Target in body array | Skip to that step |
-| Early exit | Target outside body | Break loop, goto target |
+| Early exit | Successful step targets outside body | Break loop, goto target |
 | Sequential | No match | Continue to next step |
 | Invalid target | Target not found | Warning, continue |
 
 ### Target Resolution
 
-1. Check if target exists in `body` array - jump within iteration
-2. Check if target exists in workflow states - exit loop
+1. Check if target exists in `body` array - jump forward or backward within iteration
+2. Check if target exists in workflow states - exit loop when the source step succeeded
 3. Target not found - log warning, continue sequentially
 
 ### Intra-Body Transitions (Skip Steps)
 
-Jump to later steps, skipping intermediate ones:
+Jump to later steps, skipping intermediate ones. An explicit transition from a failed body step is also handled when its target is another step in the same loop body, even if `continue_on_error: false`. The source step retains its failed status and exit code while execution follows the configured target.
+
+### Handled Failure Transitions
+
+Use an explicit transition when a failed operation should route to a recovery or classification step within the loop. This handles exit code `1` without enabling `continue_on_error`:
+
+```yaml
+name: handled-loop-failure
+version: "1.0.0"
+
+states:
+  initial: my_loop
+
+  my_loop:
+    type: for_each
+    items: '["task"]'
+    max_iterations: 1
+    body: [assess, mark_blocked]
+    on_complete: done
+
+  assess:
+    type: step
+    continue_on_error: false
+    command: 'echo "BLOCKED"; exit 1'
+    transitions:
+      - when: 'states.assess.ExitCode == 1'
+        goto: mark_blocked
+
+  mark_blocked:
+    type: step
+    command: echo "recorded block"
+    on_success: my_loop
+
+  done:
+    type: terminal
+    status: success
+```
+
+`assess` remains recorded as failed with its original exit code, but the matching `mark_blocked` transition is handled because `mark_blocked` belongs to the loop body. This applies to both `while` and `for_each` loops. If recovery succeeds, the loop and workflow can complete successfully.
+
+A failed step targeting a state outside the loop body remains a fatal external escape when `continue_on_error` is `false`. Unmatched failures and cancellation retain their normal failure behavior. Backward intra-body transitions are bounded per iteration; use `max_iterations`. Loop failure diagnostics include the failed step's output when present, which helps diagnose a transition cycle.
 
 ```yaml
 test_loop:

@@ -40,6 +40,26 @@ Interfaces → Application → Domain ← Infrastructure
 ```
 awf/
 ├── cmd/awf/main.go              # CLI entry point
+├── plugins/                      # Authoritative built-in and official plugin sources
+│   ├── github/                   # Built-in GitHub operation provider
+│   │   ├── auth.go               # gh CLI auth detection and token retrieval
+│   │   ├── client.go             # gh CLI wrapper via exec.Command (no shell)
+│   │   ├── operations.go         # GitHub operation schemas with typed input/output
+│   │   ├── provider.go           # Operation dispatcher with input sanitization
+│   │   └── batch.go              # Batch execution with failure strategies
+│   ├── http/                    # Built-in HTTP operation provider
+│   │   ├── operations.go        # http.request operation schema
+│   │   └── provider.go          # In-process HTTP operation execution
+│   ├── notify/                  # Built-in notification provider
+│   │   ├── types.go             # Backend interface and notification results
+│   │   ├── provider.go          # Provider and backend registration
+│   │   ├── operations.go        # notify.send operation schema
+│   │   ├── desktop.go           # Desktop backend
+│   │   └── webhook.go           # HTTP notification backends
+│   └── notifier/                # Separately installable Notifier plugin and contract
+│       ├── contract/            # Standard-library-only adapter contract
+│       ├── plugin.go            # Notifier operation delegation
+│       └── plugin.yaml          # External plugin manifest
 ├── internal/
 │   ├── domain/
 │   │   ├── workflow/            # Workflow, Step, State entities
@@ -133,32 +153,16 @@ awf/
 │   │   │   ├── codex_provider.go     # Delegates to baseCLIProvider; exec --json subcommand via buildExecuteArgs hook
 │   │   │   ├── gemini_provider.go    # Delegates to baseCLIProvider; session ID extraction as hook
 │   │   │   ├── mistral_vibe_provider.go  # Delegates to baseCLIProvider; isolates VIBE_HOME for MCP config injection
+│   │   │   ├── pi_provider.go      # Delegates to baseCLIProvider; pi JSON events, session resume, and option validation
 │   │   │   ├── opencode_provider.go  # Delegates to baseCLIProvider; validateOptions hook nil (accepts all options)
 │   │   │   ├── openai_compatible_provider.go  # Chat Completions API (v0.6.6)
 │   │   │   └── options.go       # Functional options (WithHTTPClient)
-│   │   ├── github/              # Built-in GitHub plugin (v0.5.41)
-│   │   │   ├── auth.go          # gh CLI auth detection and token retrieval
-│   │   │   ├── client.go        # gh CLI wrapper via exec.Command (no shell)
-│   │   │   ├── operations.go    # 9 operation schemas with typed input/output
-│   │   │   ├── provider.go      # Operation dispatcher with input sanitization
-│   │   │   ├── batch.go         # Batch execution with fail_fast/all_succeed strategies
-│   │   │   └── doc.go           # Package documentation
-│   │   ├── notify/              # Built-in notification plugin (v0.5.43)
-│   │   │   ├── types.go         # Backend interface, NotificationPayload, BackendResult
-│   │   │   ├── provider.go      # NotifyOperationProvider with dynamic backend registration
-│   │   │   ├── operations.go    # notify.send operation schema
-│   │   │   ├── desktop.go       # Desktop backend (notify-send / osascript)
-│   │   │   ├── ntfy.go          # ntfy backend (HTTP POST)
-│   │   │   ├── slack.go         # Slack backend (Block Kit webhook)
-│   │   │   ├── webhook.go       # Generic webhook backend (JSON POST)
-│   │   │   ├── http.go          # Shared HTTP sender (10s timeout)
-│   │   │   └── doc.go           # Package documentation
 │   │   ├── acp/                 # ACP server adapters (agent.go, emitter.go, permission.go, renderer.go, event_projector.go)
 │   │   └── plugin/              # Plugin manager, composite provider (v0.5.43)
 │   │       ├── registry.go      # RPC plugin registry
-│   │       └── composite.go     # CompositeOperationProvider (multiplexes GitHub + Notify)
+│   │       └── composite.go     # CompositeOperationProvider (multiplexes built-in and external providers)
 │   ├── interfaces/api/          # HTTP REST API adapter (Huma v2 + chi v5)
-│   │   └── respond_handler.go   # POST /api/executions/{id}/respond — synchronous Terminal-event response
+│   │   └── respond_handler.go   # POST /api/executions/{id}/respond — session input or synchronous terminal response
 │   ├── interfaces/tui/          # Bubble Tea terminal dashboard
 │   │   ├── bridge.go            # FacadeBridge wrapping WorkflowFacade for Bubble Tea
 │   │   └── messages.go          # Facade event message types for Bubble Tea update loop
@@ -203,8 +207,10 @@ awf/
 │       ├── sse-frames.golden     # Expected SSE frame sequence
 │       ├── tui-tea-msg.golden    # Expected Bubble Tea messages
 │       └── acp-session-update.golden  # Expected ACP session update payload
-└── docs/                        # Documentation
+└── .github/                     # CI and repository automation
 ```
+
+CLI documentation is published in the shared AWF documentation portal; do not expect a `docs/` or Hugo site in the CLI repository.
 
 ## Naming Conventions
 
@@ -257,6 +263,7 @@ type State interface {
 type ExecutionContext struct {
     mu           sync.RWMutex // protects concurrent map access
     WorkflowID   string
+    PackName     string // optional; set for pack-backed runs and used for pack-aware execution/resume
     Inputs       map[string]interface{}
     States       map[string]StepState
 }
@@ -347,7 +354,7 @@ DTOs defined in `internal/domain/ports/facade_dto.go`:
 - `RunRequest` — scope, name, inputs map, resume ID, dry-run flag
 - `RunResult` — final status, output, error code
 - `ListItem` — workflow name, scope, source
-- `HistoryEntry` — run ID, workflow name, status, timestamps
+- `HistoryEntry` — run ID, stable workflow ID, attempt ordinal, predecessor run ID, workflow name, status, timestamps
 
 **Facade Event Vocabulary:**
 
@@ -358,7 +365,7 @@ Events emitted on the channel returned by `Run`:
 | `StepStarted` | `step.started` | Step begins |
 | `StepDone` | `step.done` | Step finishes |
 | `OutputLine` | `output.line` | Streaming output line |
-| `Terminal` | `terminal` | Final status (success/failure) |
+| `Terminal` | `terminal` | Final status (success/failure/cancellation) |
 
 `Terminal` is the canonical final event. `workflow.completed` and `workflow.failed` may still appear for backwards compatibility but are superseded by `Terminal`.
 
@@ -383,6 +390,7 @@ Orchestrates use cases using domain and ports.
 - `session_registry.go` — In-memory concurrent registry tracking active `RunSession` by run ID
 - `run_session.go` — Per-run session encapsulating event channel, cancel func, and status; `Terminal` events trigger permanent shutdown
 - `drain.go` — Drains event channel after execution to prevent in-flight event loss
+- `facade_executions.go` — Tracks execution goroutines through `PendingExecutions()` so `awf serve` can drain active executions during shutdown before closing history
 - `facade_projection.go` — Projects domain execution events onto typed facade events
 - `input_bridge.go` — Routes `RunRequest` to the appropriate execution service method (fresh run, resume, dry-run)
 - `error_codes.go` — `MapError` function mapping domain errors to structured facade error codes
@@ -399,13 +407,15 @@ Implements domain ports with concrete tech.
 - `state/` - JSON state store
 - `executor/` - Shell executor
 - `store/` - SQLite history (WAL mode for concurrent execution) with nil record validation (v0.5.30)
-- `agents/` - AgentRegistry implementation with AI providers; CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, GitHub Copilot) share Execute/ExecuteConversation orchestration via `baseCLIProvider` with per-provider hooks and optional environment overrides (`RunWithEnv`)
+- `agents/` - AgentRegistry implementation with AI providers; CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot) share Execute/ExecuteConversation orchestration via `baseCLIProvider` with per-provider hooks and optional environment overrides (`RunWithEnv`)
 - `audit/` - Audit trail writer with POSIX atomic JSONL append, 4KB entry limit, mutex for thread safety (v0.6.7)
-- `github/` - Built-in GitHub plugin with 9 declarative operations, auth detection, batch execution (v0.5.41)
-- `notify/` - Built-in notification plugin with 4 backends (desktop, ntfy, slack, webhook), dynamic backend registration (v0.5.43)
-- `plugin/` - RPC plugin registry + CompositeOperationProvider that multiplexes GitHub and Notify providers (v0.5.43)
+- `plugins/github/` - Built-in GitHub provider with declarative operations, auth detection, and batch execution
+- `plugins/http/` - Built-in HTTP operation provider
+- `plugins/notify/` - Legacy built-in notification provider with desktop, ntfy, Slack, and webhook backends
+- `plugins/notifier/` - Separately installable provider-neutral notification plugin; its contract uses only the Go standard library
+- `plugin/` - RPC plugin registry + CompositeOperationProvider that multiplexes built-in and external operation providers (v0.5.43)
 - `acp/` — ACP server adapters using `github.com/coder/acp-go-sdk`: `Agent` (session lifecycle), `Emitter` (SDK event dispatch), `PermissionClient` (tool-approval), `Renderer` (stream writing); `EventProjector` maps SDK events to domain events
-- `pluginmgr/` - `EventBus` (glob-pattern fan-out, 256-event buffered channels per plugin, depth-3 cycle detection), gRPC `EventService` adapter, `RPCPluginManager` with `SetEventBus()` (F090)
+- `pluginmgr/` - transactional, locked plugin installer and installation-scoped state; `EventBus` (glob-pattern fan-out, 256-event buffered channels per plugin, depth-3 cycle detection), gRPC `EventService` adapter, `RPCPluginManager` with `SetEventBus()` (F090)
 - `transcript/fanout.go` - Fan-out subscriber support used by the facade mirror subscriber to broadcast execution transcript events to multiple consumers
 
 ## Key Patterns

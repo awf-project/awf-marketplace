@@ -13,6 +13,8 @@ These are investigation leads, not an unconditional replacement table. Confirm a
 | `AWF_AGENTS_PATH` and old role directories | Changelog F100; role discovery implementation | Check `AWF_ROLES_PATH` and `roles/` namespace. Explain required external environment changes; do not edit global directories implicitly. |
 | Plugin manifest capability `commands` | Changelog C069; target manifest validator | Check replacement by `step_types`; do not rename unrelated workflow command fields. |
 | Reserved or invalid pack names | Pack manifest validator and changelog F101 | Renaming a pack affects namespaced calls, consumers, and overrides; inspect references before proposing a migration. |
+| Implicit execution timeouts | Target timeout policy, YAML mapper, executor, and cancellation tests | Treat omitted, explicit-zero, and positive values differently. Remove only hidden defaults; preserve an intentional positive deadline and parent cancellation. |
+| Missing, ambiguous, or outdated workflow schema reference | `awf schema list`, exact schema artifacts, compatibility rules, and `awf migrate` preview | Prefer the declared `schema.id`/`schema.version`. If inference is ambiguous, declare the source explicitly. Preview and inspect diagnostics; save only with the matching `--source-revision`. Preserve unknown YAML and formatting. |
 
 For a new rule, record its source revision, affected file type and context, detection conditions, replacement, compatibility boundary when verified, and exceptions. Require evidence of obsolescence before classifying a candidate as deprecated or incompatible. Keep valid legacy syntax as an optional improvement when it remains supported.
 

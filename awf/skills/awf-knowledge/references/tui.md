@@ -85,6 +85,8 @@ Live tails Claude Code JSONL session files discovered via XDG paths. Uses `fsnot
 
 The TUI uses the Bridge pattern: `internal/interfaces/tui/bridge.go` wraps `WorkflowService`, `ExecutionService`, and `HistoryService` as async `tea.Cmd` factories. Secret masking is applied in the bridge layer before display. Zero infrastructure imports in the bridge implementation.
 
+Notifier operation inputs are hidden in the TUI. Inputs for other operation types continue to be displayed.
+
 `ExecutionService.RunWorkflowAsync` returns an `ExecutionContext` and a `<-chan error` immediately, letting the TUI observe live state without blocking the UI event loop.
 
 ## Requirements

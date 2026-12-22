@@ -2,6 +2,8 @@
 
 Two approaches to multi-turn agent conversations: interactive user-driven loops and cross-step session tracking.
 
+Conversation turns have no AWF-owned deadline unless `timeout` is explicitly set. Parent cancellation still ends an interactive conversation.
+
 ## Overview
 
 ### Interactive Conversation (mode: conversation)
@@ -10,8 +12,10 @@ Two approaches to multi-turn agent conversations: interactive user-driven loops 
 
 1. AWF sends `prompt` as the first user message
 2. Agent responds
-3. AWF prints `> ` and reads user input from stdin
+3. AWF publishes and displays the response, then prints `> ` and reads user input from stdin
 4. Repeat until user sends an empty line (or EOF)
+
+AWF always displays the assistant response before the next input prompt. Interactive input remains available when conversation recording is absent or its event subscription closes.
 
 ```yaml
 chat:
@@ -23,7 +27,7 @@ chat:
   on_success: done
 ```
 
-> **Requires a terminal.** Interactive conversation is not suitable for CI/CD pipelines or non-interactive scripts. Use sequential agent steps with `continue_from` for automation.
+> **Terminal or HTTP session required.** Terminal runs read replies from stdin. HTTP-served runs use the execution's SSE stream and `/respond` route; they do not read server stdin. For the HTTP request sequence, see [HTTP interactive conversations](api.md#interactive-conversations-over-http). Use sequential agent steps with `continue_from` for automation that does not have an interactive client.
 
 ### Cross-Step Session Tracking
 
@@ -75,8 +79,9 @@ states:
 
 ```bash
 awf run interactive-chat
-# Agent responds to the prompt
+# Agent response appears before the input prompt
 # > [user types message]
+# Agent response appears before the next input prompt
 # > [empty line exits]
 ```
 
@@ -122,13 +127,16 @@ states:
 |--------|------|----------|---------|-------------|
 | `type` | string | Yes | - | Must be `agent` |
 | `mode` | string | No | `single` | Set to `conversation` for interactive terminal session |
-| `provider` | string | Yes | - | Agent provider: `claude`, `codex`, `gemini`, `opencode`, `openai_compatible`, `github_copilot` |
+| `provider` | string | Yes | - | Agent provider: `claude`, `codex`, `gemini`, `mistral_vibe`, `opencode`, `pi`, `openai_compatible`, `github_copilot` |
+| `dir` | string | No | - | Working directory for the provider CLI. Supports the same interpolation as `command`; the resolved directory must exist. See [Agent Steps - Working directory](agent-steps.md#working-directory). |
 | `system_prompt` | string | No | - | System message preserved across turns |
 | `prompt` | string | Yes | - | First user message sent to agent |
 | `options` | map | No | - | Provider-specific options |
-| `timeout` | int/string | No | `300` | Timeout per turn — seconds (`120`) or Go duration (`"2m"`) |
+| `timeout` | int/string | No | omitted | Optional timeout per turn — seconds (`120`) or Go duration (`"2m"`). `0` disables only the turn-local deadline. See [Execution timeouts](timeouts.md). |
 | `on_success` | string | Yes | - | Next state on conversation exit |
 | `on_failure` | string | No | - | Next state on error |
+
+Resolve every string in `options`, including nested maps and lists, with the same interpolation context as single-turn agent steps. This applies to OpenCode options such as `files` and nested `permissions` rules.
 
 ### Conversation Configuration
 
@@ -140,6 +148,7 @@ conversation:
 | Option | Type | Description |
 |--------|------|-------------|
 | `continue_from` | string | Step name to resume session from. Validated at `awf validate` time. |
+| `session` | string | Seed the step with a provider session ID. Interpolated at runtime; use only when `continue_from` is empty. |
 
 #### continue_from
 
@@ -154,6 +163,80 @@ conversation:
 - CLI providers resume via SessionID; `openai_compatible` resumes via Turns list
 - Missing step, nil state, or empty session produces a clear error
 - Any agent step is a valid resume source when it has `conversation: {}` or `mode: conversation`
+
+#### Seed a session
+
+Use `session` to start a conversation on a session ID obtained outside the current workflow run, including from another machine:
+
+```yaml
+name: continue-external-session
+inputs:
+  - name: session_id
+    type: string
+    required: true
+
+states:
+  initial: follow_up
+
+  follow_up:
+    type: agent
+    provider: claude
+    prompt: "Continue the discussion with the requested follow-up."
+    conversation:
+      session: "{{.inputs.session_id}}"
+    on_success: done
+
+  done:
+    type: terminal
+    status: success
+```
+
+- Resolve the value with the same template interpreter as `prompt`; both `{{.inputs.session_id}}` and `{{inputs.session_id}}` work.
+- If the value is empty or resolves to empty, start a new session.
+- The seeded state has the `SessionID` and no turns or token counts. The provider decides whether an unknown or expired ID fails or creates an empty session.
+- Do not set `session` with `continue_from`; `awf validate` rejects both and names the step because they select different starting states.
+- Providers that resume from turns alone cannot use a seed. `openai_compatible` rejects it with the step name because it ignores `SessionID` and resumes only from `Turns`.
+
+Use a template without the leading dot when that matches an existing prompt convention:
+
+```yaml
+conversation:
+  session: "{{inputs.session_id}}"
+```
+
+#### Fork an OpenCode session on resume
+
+Set `options.fork: true` on the resumed step to compare or retry a turn without appending to the source session:
+
+```yaml
+name: opencode-review-fork
+version: "1.0.0"
+
+states:
+  initial: initial_review
+  initial_review:
+    type: agent
+    provider: opencode
+    prompt: "Review the implementation."
+    conversation: {}
+    on_success: retry_review
+
+  retry_review:
+    type: agent
+    provider: opencode
+    prompt: "Retry the review with a stricter focus on error handling."
+    options:
+      fork: true
+    conversation:
+      continue_from: initial_review
+    on_success: done
+
+  done:
+    type: terminal
+    status: success
+```
+
+The option is provider-specific. `fork: false` or an omitted option continues in the existing OpenCode session.
 
 ## How It Works
 
@@ -190,9 +273,10 @@ CLI providers persist sessions across turns. `SessionID` is extracted from provi
 - **Codex**: `resume <thread_id>` subcommand; `thread_id` from `type: "thread.started"` NDJSON event
 - **Gemini**: `--resume <session_id>` flag; `session_id` from `type: "init"` NDJSON event
 - **Mistral Vibe**: native resume handling through the `vibe` CLI provider; session ID is extracted from provider output when emitted
-- **OpenCode**: `-s <sessionID>` flag; `sessionID` from `type: "step_start"` NDJSON event; falls back to `-c` when extraction fails but prior turns exist
+- **OpenCode**: `-s <sessionID>` flag; `sessionID` from `type: "step_start"` NDJSON event; falls back to `-c` when extraction fails but prior turns exist. With `options.fork: true`, AWF adds `--fork` before `-s` so the resumed turn starts a new branch. No fork flag is added when there is no session to resume.
 - **openai_compatible**: Resumes via Turns list (HTTP-level multi-turn history)
 - **github_copilot**: `--resume=<session-id>` flag; session ID from JSONL stream
+- **pi**: `--session <id>` flag; session ID from the leading `session` record. If extraction fails, pi starts a new session; AWF does not use `--continue`.
 
 ## Accessing Conversation State
 
@@ -206,12 +290,23 @@ show_result:
   on_success: done
 ```
 
+Use `{{.states.review.SessionID}}` to expose the provider session ID to a later
+step. The value is empty when the source step has no conversation.
+
+```yaml
+record_session:
+  type: step
+  command: echo "session={{.states.review.SessionID}}" >> run.log
+  on_success: done
+```
+
 ### State Structure
 
 ```yaml
 states:
   review:
     Output: "Final response text..."
+    SessionID: "sess_abc123"
     Status: completed
     Conversation:
       SessionID: "sess_abc123"
@@ -226,7 +321,13 @@ states:
           Content: "Here are my findings..."
           Tokens: 800
     TokensUsed: 1350
+    Model: claude-sonnet-4-20250514
+    CostUSD: 0.0034287
 ```
+
+`Model` is the provider-reported model for the current conversation invocation. It is empty when the provider does not report one and is omitted from serialized JSON state in that case. AWF persists it for interactive and resumable conversation steps as well as ordinary agent steps, but does not expose it through workflow template interpolation.
+
+`CostUSD` for a conversation step is the aggregate cost of turns executed during the current invocation. A resumed conversation does not inherit cost from historical turns. If the provider reports no price, the template value is `0`; serialized state and events omit `cost_usd`. If the provider explicitly reports zero, serialized state and events include `cost_usd: 0`.
 
 ## Examples
 
@@ -335,9 +436,9 @@ Also removed: `initial_prompt` on agent steps. Use `prompt` for the first user m
 
 **Problem**: Workflow blocks waiting for user input
 
-**Cause**: `mode: conversation` reads from stdin and requires a terminal.
+**Cause**: A terminal conversation reads from stdin, while an HTTP conversation requires a response posted to the matching execution ID. An unbound HTTP input read is rejected rather than waiting.
 
-**Fix**: Use sequential agent steps with `continue_from` for automated pipelines.
+**Fix**: For HTTP clients, consume `input.required` from the execution's SSE stream and POST the reply to `/api/executions/{id}/respond`. For non-interactive pipelines, use sequential agent steps with `continue_from`.
 
 ## See Also
 

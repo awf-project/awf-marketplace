@@ -11,6 +11,24 @@ The `EventBus` runs in-process inside the AWF host. It:
 
 Plugins that do not declare the `events` capability receive no events and require no code changes — `BasePlugin` provides a no-op `HandleEvent` default.
 
+The host loads event-capable plugins for `awf run` and `awf resume`. Subscribers therefore receive lifecycle events emitted during a resumed attempt, including events after the resume point. `awf validate` starts plugins for validation and validator RPCs, but does not execute workflow steps or emit execution lifecycle events.
+
+## Delivery and Shutdown Semantics
+
+Treat event delivery as asynchronous and best-effort, not as a transaction boundary for the workflow:
+
+- Each subscriber has a 256-event buffer. If it fills, AWF drops the newest event and logs a warning. A slow `HandleEvent` can therefore lose events before shutdown.
+- Delivery preserves the values from the publish context but ignores its cancellation. Events already published continue delivery after the workflow run ends or its context is canceled.
+- Each gRPC delivery has its own 5-second handler timeout. A delivery error is logged with the plugin name, event type, and error; it does not fail the workflow.
+- Unsubscribing first drains events still queued for the plugin. The drain waits at most 5 seconds. If the bound expires, AWF logs `events discarded at unsubscribe` with the number of remaining events.
+- A plugin backlog can extend `awf run` or `awf resume` shutdown by up to the flush bound. Cancellation (including Ctrl-C) does not cancel already queued deliveries, subject to the per-event timeout and flush bound.
+
+Do not promise that a subscriber receives every event. Account for buffer overflow, delivery errors, handler timeouts, and the unsubscribe flush limit. The current event protocol has no `event.dropped` notification for plugins.
+
+Keep the manifest declaration shown in [Manifest Declaration](#manifest-declaration); delivery semantics do not require a new capability or setting.
+
+Use the host logs to diagnose delivery failures; plugin code should make `HandleEvent` fast or hand work to a bounded, independently managed queue.
+
 ## Manifest Declaration
 
 Declare event subscriptions and emissions in `plugin.yaml`:
@@ -42,14 +60,67 @@ events:
 | Event | When emitted |
 |-------|-------------|
 | `workflow.started` | Workflow execution begins |
-| `workflow.completed` | Workflow completes successfully |
-| `workflow.failed` | Workflow fails |
+| `workflow.completed` | Workflow reaches a terminal state; inspect `workflow.outcome` to classify it |
+| `workflow.failed` | Workflow has a genuine failure outcome |
 | `step.started` | Step execution begins |
 | `step.completed` | Step completes successfully |
 | `step.failed` | Step fails |
 | `step.retrying` | Step retry attempt begins |
 
-Each event carries a `Payload` map with context for that event type (workflow name, step name, exit code, etc.) and a `Metadata` map for string annotations.
+Each event carries a `Payload` map with context for that event type (workflow name, step name, exit code, etc.) and a `Metadata` map for string annotations. Terminal workflow events include the validated `workflow.outcome` value (`success`, `failure`, or `cancellation`) so consumers can distinguish cancellation from genuine failure. Workflow and step lifecycle events include the attempt correlation tuple (`workflow_id`, `attempt_id`, `workflow_attempt`, and optional `parent_attempt_id`) after durable attempt allocation. Nested workflow events retain the child tuple.
+
+Classify terminal events from the outcome rather than from a generic non-zero exit code:
+
+```yaml
+event: workflow.completed
+metadata:
+  workflow.outcome: cancellation
+  workflow_id: 7b2c0000-0000-0000-0000-000000000001
+  workflow_attempt: "1"
+payload:
+  exit_code: 3
+```
+
+## Retry correlation
+
+For command steps, correlate retry events with the matching `shell.execute` spans using the opaque `step_occurrence_id`. AWF creates the ID once per step occurrence and preserves it across all command attempts; it does not encode workflow inputs, resolved command text, prompt, stdout, or stderr.
+
+`step.retrying` metadata includes:
+
+| Key | Meaning |
+|-----|---------|
+| `workflow_id` | Stable workflow-lineage ID |
+| `attempt_id` | Current workflow execution-attempt ID |
+| `workflow_attempt` | 1-based workflow-attempt ordinal |
+| `step_name` | Retried step name |
+| `step_occurrence_id` | Opaque ID shared by the command's initial attempt and retries |
+| `retry_ordinal` | 1-based retry ordinal; the first retry is `1` |
+
+Example metadata for a first retry:
+
+```yaml
+event: step.retrying
+metadata:
+  workflow_id: 7b2c0000-0000-0000-0000-000000000001
+  attempt_id: 550e8400-e29b-41d4-a716-446655440000
+  workflow_attempt: "1"
+  step_name: probe
+  step_occurrence_id: 2f9f7d8e-6b4a-4f4a-9b4d-6d3b2a1c0e99
+  retry_ordinal: "1"
+```
+
+AWF emits `step.retrying` only after the configured backoff completes successfully. If cancellation interrupts the backoff, no retry announcement is emitted. Retry ordinals are ordered within the step occurrence; use `attempt_ordinal` on `shell.execute` spans to include the initial command attempt.
+
+## Project reference
+
+When the project defines an opaque `project_reference`, AWF includes it in lifecycle event metadata and preserves the originating value for nested, resumed, isolated, interactive, HTTP, ACP, and TUI executions:
+
+```yaml
+# .awf/config.yaml
+project_reference: "customer-acme-prod"
+```
+
+Subscribers should read the metadata value for attribution. It is omitted when unset, including for legacy execution state. The value does not affect event routing, workflow execution, plugin permissions, or authorization.
 
 ## Glob Pattern Matching
 

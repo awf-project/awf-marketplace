@@ -1,6 +1,8 @@
 # Plugins
 
-AWF supports plugins to extend functionality with custom operations. AWF ships with a **built-in GitHub plugin** for common GitHub operations, and supports **external RPC plugins** for additional integrations.
+AWF supports plugins to extend functionality with custom operations. The CLI includes the built-in `github`, `http`, and `notify` providers under the repository's `plugins/` tree. It also loads separately installed external RPC plugins, including `notifier` and `tracker`.
+
+Keep one authoritative source location per provider. Built-in providers run in-process and use short operation names; external plugins use their manifest runtime ID and must be installed and enabled before validation or execution.
 
 ## Create a Plugin
 
@@ -116,18 +118,42 @@ get_issue:
 
 See [Workflow Syntax](workflow-syntax.md) Operation State section for complete reference.
 
+## Built-in HTTP Plugin
+
+AWF includes an in-process `http` operation provider. Use `http.request` for HTTP calls from workflows; its operation deadline is optional and uses the execution context when omitted.
+
+```yaml
+request_health:
+  type: operation
+  operation: http.request
+  inputs:
+    method: GET
+    url: https://example.com/health
+  on_success: done
+```
+
+See [Workflow Syntax](workflow-syntax.md) for the HTTP operation schema and [Execution Timeouts](timeouts.md) for deadline ownership.
+
+## External Docker Plugin
+
+The external `docker` plugin builds, pushes, runs, stops, and inspects Docker resources and controls Compose projects. It provides both operations and a custom `docker.run` step type. Install and enable it before validation or execution; a reachable Docker daemon is required, and Compose also requires the Docker Compose plugin on `PATH`.
+
+Use the [Docker Plugin Reference](docker.md) for installation, configuration, operation schemas, container cleanup, registry credentials, Compose safety rules, and streaming output. Run Docker workflows with `--output streaming` to receive live build or container output when both AWF and the plugin support the streaming RPC; older plugins remain compatible through the unary RPC.
+
 ---
 
-## Built-in Notification Plugin
+## Legacy Built-in Notification Provider
 
-AWF includes a built-in notification provider that sends alerts when workflows complete. It exposes a single `notify.send` operation that dispatches to four backends: desktop notifications, [ntfy](https://ntfy.sh), Slack, and generic webhooks.
+AWF includes the legacy `notify` provider. It exposes `notify.send` and dispatches to desktop notifications, [ntfy](https://ntfy.sh), Slack webhooks, or generic webhooks. The provider-neutral `notifier.*` operations are supplied by the standalone Notifier plugin; see [Notifier Reference](notifier.md).
 
 **Key features:**
-- 1 operation: `notify.send` with backend dispatch
+- 1 legacy operation: `notify.send` with backend dispatch
 - 4 backends: `desktop`, `ntfy`, `slack`, `webhook`
-- 10-second HTTP timeout for network backends (prevents workflow stalls)
+- HTTP backends use the execution context and only an explicitly configured operation deadline; AWF does not impose a hidden default.
 - Platform detection for desktop notifications (`notify-send` on Linux, `osascript` on macOS)
 - All inputs support AWF template interpolation
+- Unknown backends produce deterministic diagnostics with supported backend names sorted; execution errors retain their underlying context.
+- Backend registration rejects nil values, including typed nil pointers.
 
 ```yaml
 notify_team:
@@ -140,6 +166,8 @@ notify_team:
   on_success: done
   on_failure: error
 ```
+
+Install and enable the Notifier plugin when the workflow must be independent of a channel-specific adapter. See [Notifier Reference](notifier.md) for its schemas, configuration, delegation rules, and examples.
 
 ### Notification Backends
 
@@ -188,6 +216,8 @@ plugins:
 | `slack_webhook_url` | Slack incoming webhook URL (required for `slack` backend) |
 | `default_backend` | Backend to use when `backend` input is omitted |
 
+Validate notification operations before execution. For example, an invalid backend is rejected during preflight with the same stable supported-backend list on every run; AWF does not invoke the notification transport first.
+
 ### Backend Details
 
 **Desktop** - Uses `notify-send` on Linux and `osascript` on macOS. Fails gracefully on unsupported platforms.
@@ -199,6 +229,10 @@ plugins:
 **Webhook** - Sends a generic JSON POST to any URL. Payload includes `workflow`, `status`, `duration`, `message`, and `outputs` fields.
 
 ---
+
+## Standalone Tracker Plugin
+
+The standalone `tracker` plugin exposes six canonical issue-tracking operations and delegates them to an installed, enabled adapter such as `tracker-jira` or `tracker-linear`. It selects the adapter from plugin configuration unless an operation supplies `inputs.backend`. See the [Tracker Reference](tracker.md) for installation, configuration, schemas, and workflow examples.
 
 ## External RPC Plugins
 
@@ -230,22 +264,69 @@ echo_step:
   on_success: done
 ```
 
+### Plugin loading by command
+
+Enabled external plugins are loaded once for each `awf run`, `awf resume`, and `awf validate` command by default. The `run` setup is shared by full, targeted-step, and interactive execution, so those modes do not start duplicate plugin lifecycles; setup failures also clean up initialized plugins and owned history resources. `run` and `resume` register plugin operations, custom step types, validators, and event subscribers for execution; `validate` registers the same operation providers and step types, discovers external operation schemas, and runs validators without executing workflow steps. Each command stops plugin processes on every exit path. Unrelated read commands do not initialize plugins.
+
+```bash
+awf validate workflow.yaml                # load plugins and run plugin validators
+awf resume <workflow-id> --from check     # plugin operations and events are available
+awf validate workflow.yaml --skip-plugins # skip plugin processes and validators
+```
+
+`--skip-plugins` is available on `run` and `validate`, but not `resume`. On `run`, it applies to full, targeted-step, and interactive execution: AWF does not start plugins and skips AWF- and agent-plugin prerequisite checks. It skips plugin validators and removes external operation and step-type providers, so workflows that reference those capabilities fail as unknown during validation or execution.
+
 ## Plugin Directory
 
 ```
-$XDG_DATA_HOME/awf/plugins/     # ~/.local/share/awf/plugins/ (default)
+.awf/plugins/                    # project-local installation
+└── awf-plugin-slack/
+    ├── plugin.yaml             # Manifest
+    └── awf-plugin-slack        # Binary
+
+$XDG_DATA_HOME/awf/plugins/     # ~/.local/share/awf/plugins/ (global)
 └── awf-plugin-slack/
     ├── plugin.yaml             # Manifest
     └── awf-plugin-slack        # Binary
 ```
 
-Set `AWF_PLUGINS_PATH` to include additional plugin directories (colon-separated). `awf plugin update` and `awf plugin remove` search all configured paths — including `AWF_PLUGINS_PATH` entries — when locating a plugin.
+Set `AWF_PLUGINS_PATH` to replace the local and global plugin search path. `awf plugin update` and `awf plugin remove` use the selected discovery path; they do not fall back to another path after an error.
 
 ```bash
-export AWF_PLUGINS_PATH="/opt/awf-plugins:/home/user/dev-plugins"
+export AWF_PLUGINS_PATH="/home/user/dev-plugins"
 awf plugin update awf-plugin-local   # found in /home/user/dev-plugins/awf-plugin-local/
 awf plugin remove awf-plugin-local
 ```
+
+### Installation scope and integrity
+
+Choose the installation scope explicitly when a plugin must be shared across projects:
+
+```bash
+awf plugin install acme/awf-plugin-review --global
+cd /tmp/project-a && awf run review-workflow.yaml
+cd /tmp/project-b && awf run review-workflow.yaml
+```
+
+Default installation selects the first existing destination in this order:
+
+1. `AWF_PLUGINS_PATH` (exclusive override)
+2. `.awf/plugins/` in the current project
+3. `$XDG_DATA_HOME/awf/plugins/` (global)
+
+`--global` bypasses that selection and targets the XDG global directory. Discovery retains local precedence, so a project copy shadows a global copy with the same installation name. Validate the selected path with `awf plugin list` before running a workflow.
+
+Installation is transactional: AWF downloads and verifies the release, stages and validates its contents, serializes commits per destination, and finalizes plugin state only with the selected installation. On preparation, cancellation, persistence, or cleanup failure, the prior installation and state remain recoverable; cleanup failures may retain transaction evidence for recovery. Diagnostics redact URLs, archive data, credentials, checksums, and transaction paths.
+
+Checksum records are scoped to the installed binary path. A local and a global copy of the same plugin can have independent trusted checksums:
+
+```bash
+awf plugin verify review
+AWF_PLUGINS_PATH=.awf/plugins awf plugin verify review --update
+AWF_PLUGINS_PATH="$XDG_DATA_HOME/awf/plugins" awf plugin verify review --update
+```
+
+The runtime resolves and verifies the checksum for the discovered binary. Legacy name-only checksum state remains readable, but new installs and explicit updates record installation-scoped checksums.
 
 ## Manifest
 
@@ -267,9 +348,10 @@ config:
 | `name` | Yes | Runtime plugin id used in workflows and `awf plugin list` |
 | `version` | Yes | Non-empty version string |
 | `awf_version` | Yes | AWF version constraint |
-| `capabilities` | Yes | `operations`, `step_types`, `validators`, `events` |
+| `capabilities` | Yes | `operations`, `step_types`, `validators`, `events`, `delegation` |
 | `config` | No | Configuration schema |
 | `events` | No | Event subscription/emission patterns (requires `events` capability) |
+| `delegation` | No | Exact qualified operations this plugin may invoke on other live plugins; requires `delegation` capability |
 
 **`events` capability block:**
 
@@ -313,8 +395,22 @@ Only these capabilities are allowed:
 - `step_types` - Custom workflow step type definitions
 - `validators` - Workflow validation rules enforced during `awf validate`
 - `events` - Inter-plugin event subscription and emission via the EventBus
+- `delegation` - Host-mediated calls to exact allow-listed operations on other live plugins
 
 Unknown capabilities are rejected.
+
+See [Plugin operation delegation](plugin-operation-delegation.md) for the manifest, SDK, authorization, and error contract.
+
+### Static authoring metadata
+
+Plugins can publish a literal JSON descriptor under the optional top-level `authoring` key in `plugin.yaml`. The descriptor advertises schema-compatible operation, custom-step, or validator forms for `awf schema catalog --installed`; it is not executable and does not replace runtime validation.
+
+```yaml
+authoring: |
+  {"protocol":1,"workflow_versions":["1.2.0"],"capabilities":{"operations":[{"name":"echo","inputs":{"text":{"type":"string","required":true}}}]}}
+```
+
+Use the SDK authoring parser and keep public metadata aligned with `Operations()` and `StepTypes()`. Legacy plugins remain compatible when the descriptor is absent. See [Plugin authoring metadata](plugin-authoring.md).
 
 ### Config Field Validation
 
@@ -379,7 +475,7 @@ awf plugin search slack                     # search GitHub for AWF plugins
 
 ### Listing and Visibility
 
-Built-in providers (`github`, `http`, `notify`) appear in `awf plugin list` alongside external plugins with `TYPE=builtin`. The `SOURCE` column shows the GitHub `owner/repo` for plugins installed via `awf plugin install`.
+Built-in providers (`github`, `http`, `notify`) appear in `awf plugin list` alongside external plugins with `TYPE=builtin`. They are built into the CLI and cannot be installed as external copies. The `SOURCE` column shows the GitHub `owner/repo` for plugins installed via `awf plugin install`.
 
 ```bash
 awf plugin list                      # List all plugins with TYPE and SOURCE columns
@@ -427,7 +523,7 @@ All gRPC communication between the AWF host and plugin subprocesses uses mutual 
 
 ### Binary Integrity Verification
 
-`awf plugin install` computes a SHA-256 checksum of the plugin binary and stores it in `storage/plugins.json`. Before each plugin process starts, AWF recomputes the checksum and compares it to the stored value. A mismatch aborts execution with error code `EXECUTION.PLUGIN.CHECKSUM_MISMATCH` (exit code 3).
+`awf plugin install` computes a SHA-256 checksum of the plugin binary and stores it in the plugin state. The record is keyed by the installed binary path, so local and global copies are checked independently. Before each plugin process starts, AWF recomputes the checksum for the discovered binary and compares it to that installation's record. A mismatch aborts execution with error code `EXECUTION.PLUGIN.CHECKSUM_MISMATCH` (exit code 3).
 
 ```bash
 # After tampering with plugin binary:
@@ -610,6 +706,8 @@ awf run my-workflow --skip-plugins
 awf run my-workflow --validator-timeout 30s   # per-validator timeout
 ```
 
+Validator timeout is separate from workflow execution timeout. Plugin operations and custom step types must accept and propagate AWF's context; omitted operation timeouts remain uncapped by AWF, while `timeout: 0` explicitly disables the operation-local deadline. See [Execution timeouts](timeouts.md).
+
 See `examples/plugins/awf-plugin-security-validator/` for a complete example.
 
 ---
@@ -665,7 +763,7 @@ func (p *DatabasePlugin) StepTypes() []sdk.StepType {
 func main() { sdk.Serve(&DatabasePlugin{}) }
 ```
 
-AWF validates step type names at `awf validate` time: unknown `{runtime-id}.{step-type}` references produce an error unless `--skip-plugins` is passed.
+AWF validates step type names at `awf validate` time when plugins are enabled. Unknown `{runtime-id}.{step-type}` references produce an error. With `--skip-plugins`, plugin step types are not registered and therefore also produce an unknown-step-type error.
 
 See `examples/plugins/awf-plugin-database/` for a complete example.
 
@@ -678,6 +776,30 @@ Plugins can subscribe to workflow lifecycle events (`workflow.started`, `workflo
 Declare the `events` capability in `plugin.yaml` and implement `HandleEvent` in your plugin struct. Existing plugins without this capability are unaffected.
 
 **Details**: [Plugin Events Reference](plugin-events.md)
+
+## Operation Delegation
+
+Plugins may call an operation owned by another live plugin through the host-controlled SDK path. Declare the capability and exact allow-list entries; then call `HostClient.DelegateOperation` from an operation handler.
+
+```yaml
+name: awf-plugin-adapter
+version: 1.0.0
+awf_version: ">=0.4.0"
+capabilities:
+  - operations
+  - delegation
+delegation:
+  allow:
+    - provider.lookup
+```
+
+```go
+result, err := p.host.DelegateOperation(ctx, "provider.lookup", map[string]any{
+    "key": inputs["key"],
+})
+```
+
+The host denies delegation unless the caller declares `delegation` and the target exactly matches `delegation.allow`. It validates the opaque delegation scope, prevents a plugin from appearing twice in a delegation chain, and propagates cancellation and deadlines. Do not pass or construct scope IDs yourself. See [Plugin operation delegation](plugin-operation-delegation.md).
 
 ---
 
