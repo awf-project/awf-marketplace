@@ -45,6 +45,7 @@ AWF ships six builtin tools exposed through the proxy layer:
 ```yaml
 mcp_proxy:
   enabled: true                  # Required: activate proxy for this step
+  intercept_builtins: true       # For supported providers, route builtin tools through the proxy
   allowed_tools:                 # Whitelist of tool names (builtins + plugin tools)
     - read
     - grep
@@ -58,6 +59,7 @@ mcp_proxy:
 | Field | Type | Description |
 |-------|------|-------------|
 | `enabled` | bool | Activate MCP proxy for this step |
+| `intercept_builtins` | bool | Route builtin tool calls through the proxy; with Codex, this forces the provider's sandbox to `read-only` |
 | `allowed_tools` | list of strings | Tool names the agent may invoke; empty list allows none |
 | `plugin_bindings` | list | Plugin tool bindings to expose through the proxy |
 | `plugin_bindings[].plugin` | string | Plugin ID (must be installed and enabled) |
@@ -71,17 +73,21 @@ mcp_proxy:
 | `gemini` | Full support via MCP config |
 | `github_copilot` | Full support via MCP config |
 | `mistral_vibe` | Full support via isolated `VIBE_HOME/config.toml`; tool names exposed as `awf-proxy_<tool>` |
-| `opencode` | Full support via workspace config |
+| `opencode` | Full support via workspace config written in the agent step's `dir` |
 | `openai_compatible` | Full support via API-level tool injection |
 | `codex` | Warning emitted; stdio MCP not supported |
+| `pi` | Not supported; `mcp_proxy` is rejected by pi option validation |
 
 ### Validation
 
-`awf validate` checks `mcp_proxy` configuration:
+`awf validate` checks `mcp_proxy` configuration using the same enabled operation providers used by executable workflows. It discovers enabled built-in GitHub, HTTP, and notification operations and operation schemas advertised by enabled external plugins before checking bindings:
+
 - Unknown plugin in `plugin_bindings` → error
 - Plugin disabled → error
 - Tool name not found in plugin → error
 - `enabled: false` with non-empty config → warning
+
+Validate with plugins enabled when a proxy binding depends on an external operation. `--skip-plugins` prevents external discovery, so the same binding is reported as unknown. The command cleans up initialized plugin processes on success and failure; read-only commands do not start them.
 
 ```bash
 awf validate my-workflow

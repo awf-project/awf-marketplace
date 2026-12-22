@@ -1,5 +1,9 @@
 # Installation
 
+## Documentation
+
+Read the current CLI guides in the [shared AWF documentation portal](https://docs.awf-project.ai/cli/). The CLI repository contains implementation source and tests; it no longer hosts a standalone documentation site.
+
 ## Prerequisites
 
 - Go 1.21+

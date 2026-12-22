@@ -2,7 +2,7 @@
 
 ## Overview
 
-AWF emits OpenTelemetry spans for workflow executions, exportable to any OTLP-compatible backend (Jaeger, Grafana Tempo, Honeycomb, Datadog). Tracing is completely opt-in: when no exporter is configured, there is zero overhead and no network connections are attempted.
+AWF emits OpenTelemetry spans for workflow executions, exportable to any OTLP-compatible backend (Jaeger, Grafana Tempo, Honeycomb, Datadog). Tracing is completely opt-in: when no exporter is configured, there is zero overhead and no network connections are attempted. `awf run`, `awf serve`, and `awf tui` can read standard OTEL environment variables when flags and project config do not provide values.
 
 ## Quick Start
 
@@ -25,13 +25,13 @@ open http://localhost:16686
 # .awf/config.yaml
 telemetry:
   exporter: "localhost:4317"   # OTLP gRPC endpoint
-  service_name: "my-service"   # defaults to project name when omitted
+  service_name: "my-service"   # defaults to awf when omitted
 ```
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
-| `exporter` | string | no | OTLP gRPC endpoint (`host:port`). Tracing is disabled when absent. |
-| `service_name` | string | no | Service name in traces. Defaults to the AWF project name. |
+| `exporter` | string | no | OTLP gRPC endpoint (`host:port`). If absent, use the environment fallback below. |
+| `service_name` | string | no | Service name in traces. Defaults to `awf` when no other value is set. |
 
 ### CLI flags (per-run override)
 
@@ -43,16 +43,112 @@ awf run <workflow> \
 
 | Flag | Description |
 |------|-------------|
-| `--otel-exporter` | OTLP gRPC endpoint. Overrides `telemetry.exporter` in config. |
-| `--otel-service-name` | Service name for traces. Overrides `telemetry.service_name` in config. |
+| `--otel-exporter` | OTLP gRPC endpoint. Overrides config and endpoint environment fallbacks. |
+| `--otel-service-name` | Service name for traces. Overrides config and `OTEL_SERVICE_NAME`. |
+
+### Environment fallback
+
+When a CLI flag and the corresponding `telemetry:` value are both unset, AWF reads:
+
+```yaml
+# .awf/config.yaml: omit either value to use its environment fallback
+telemetry: {}
+```
+
+```bash
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="http://localhost:4318/v1/traces"
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
+export OTEL_SERVICE_NAME="my-service"
+
+awf run my-workflow
+```
+
+Use `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` first for the exporter endpoint; AWF falls back to `OTEL_EXPORTER_OTLP_ENDPOINT` when the trace-specific variable is unset. `OTEL_SERVICE_NAME` supplies the service name, which otherwise defaults to `awf`. The fallback applies to `awf run`, `awf serve`, and `awf tui`.
 
 ### Priority order
 
+Resolve each setting independently, in this order:
+
+| Setting | Highest to lowest precedence |
+|---------|------------------------------|
+| Endpoint | `--otel-exporter` → `telemetry.exporter` → `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` → `OTEL_EXPORTER_OTLP_ENDPOINT` → disabled |
+| Service name | `--otel-service-name` → `telemetry.service_name` → `OTEL_SERVICE_NAME` → `awf` |
+
+## Correlation
+
+Every run and resume span carries the attempt correlation tuple from [Audit Trail - Attempt correlation](audit-trail.md#attempt-correlation): `workflow_id`, `attempt_id`, and `parent_attempt_id` when the attempt is resumed. Execution spans also expose `workflow_attempt`, the ordinal of the workflow attempt. The application adds these attributes after durable attempt allocation, so a failed preflight does not create a misleading attempt identity. Child workflow spans use the child's independently allocated tuple.
+
+Use the same fields when joining OTLP data to audit or plugin-event data:
+
+```yaml
+# Example attributes visible on the workflow.run span
+workflow_id: 7b2c0000-0000-0000-0000-000000000001
+attempt_id: 550e8400-e29b-41d4-a716-446655440000
+workflow_attempt: 2
+parent_attempt_id: 550e8400-e29b-41d4-a716-446655440000
 ```
---otel-exporter / --otel-service-name (CLI flags)
-    > telemetry: block in .awf/config.yaml
-        > no-op (tracing disabled)
+
+## Workflow outcomes
+
+The root `workflow.run` span records the validated terminal outcome as `workflow.outcome`:
+
+```yaml
+workflow.outcome: success       # success, failure, or cancellation
+workflow_id: 7b2c0000-0000-0000-0000-000000000001
+workflow_attempt: 1
 ```
+
+Use the same outcome values when correlating the span with the terminal audit record and workflow domain-event metadata. A cancellation is not a workflow failure: AWF marks only `workflow.outcome: failure` with OpenTelemetry error status. Failure status descriptions are intentionally empty; do not copy workflow or provider error text into the OTLP status description. Success and cancellation retain non-error span status.
+
+### Command retry correlation
+
+AWF creates one opaque `step_occurrence_id` for each command-step occurrence and reuses it for every execution attempt of that occurrence. It does not contain the workflow input, resolved command, stdout, stderr, or prompt. Use it with the workflow tuple to join retry spans to plugin events.
+
+Each command attempt creates a `shell.execute` span with these attributes:
+
+| Attribute | Meaning |
+|-----------|---------|
+| `workflow_id` | Stable workflow-lineage ID |
+| `attempt_id` | ID of the current workflow execution attempt |
+| `workflow_attempt` | 1-based workflow-attempt ordinal |
+| `step_occurrence_id` | Opaque UUID shared by all retries of this command-step occurrence |
+| `attempt_ordinal` | 1-based command-attempt ordinal; `1` is the initial execution |
+
+For example, a command configured for two retries produces three `shell.execute` spans with the same occurrence ID and ordinals `1`, `2`, and `3`:
+
+```yaml
+# Workflow configuration that can produce the correlation sequence above
+states:
+  initial: probe
+  probe:
+    type: step
+    command: test -f ready.flag
+    retry:
+      max_attempts: 3
+      initial_delay: 100ms
+      max_delay: 100ms
+      backoff: constant
+      retryable_exit_codes: [1]
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+Tracing remains optional. If the exporter is unavailable, command execution and plugin-event correlation continue; AWF does not require successful span export.
+
+## Project reference
+
+Configure an opaque project attribution value alongside tracing configuration:
+
+```yaml
+# .awf/config.yaml
+project_reference: "customer-acme-prod"
+telemetry:
+  exporter: "localhost:4317"
+```
+
+When configured, AWF adds `project_reference` to workflow and related execution spans, preserving the originating value across run, resume, nested, isolated, interactive, HTTP, ACP, and TUI entry points. The attribute is omitted for unconfigured and legacy executions. It is telemetry metadata only and does not affect execution or authorization; do not use secrets as the value.
 
 ## Span Hierarchy
 
@@ -72,7 +168,7 @@ workflow.run
 
 | Span | Attributes |
 |------|------------|
-| `workflow.run` | workflow name |
+| `workflow.run` | workflow name, `workflow_id`, `attempt`, `workflow.outcome`, optional `parent_attempt_id`, and optional `project_reference` |
 | `step.<name>` | step name |
 | `agent.call` | `provider`, `model`, `input_tokens`, `output_tokens` |
 | `parallel.<id>` | parallel block identifier |

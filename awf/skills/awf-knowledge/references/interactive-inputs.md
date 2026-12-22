@@ -11,6 +11,8 @@ AWF prompts for missing required inputs when running in a terminal, eliminating 
 
 ## Terminal Detection
 
+AWF checks terminal availability during execution preflight without reading stdin. This lets non-interactive runs fail before execution, provider invocation, state mutation, or audit start.
+
 ```bash
 # Terminal: prompts for missing inputs
 awf run deploy
@@ -268,6 +270,8 @@ Interactive input collection requires stdin connected to a terminal.
 | Script (`< file`) | Error: use `--input` flags |
 | CI/CD pipeline | Error: use `--input` flags |
 | All inputs provided | Executes immediately |
+
+CLI conversation agent steps use the same non-consuming terminal preflight. If a CLI conversation requires stdin and no terminal is available, provide all supported inputs non-interactively or run from a terminal; AWF will not consume piped input merely to test availability. HTTP-served conversations use session-scoped input through SSE and `/api/executions/{id}/respond`; see [HTTP interactive conversations](api.md#interactive-conversations-over-http).
 
 **Non-interactive workaround:**
 

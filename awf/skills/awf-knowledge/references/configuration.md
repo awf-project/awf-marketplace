@@ -4,6 +4,48 @@
 
 `.awf/config.yaml` pre-populates workflow inputs, reducing command-line arguments.
 
+## Agent Aliases
+
+Map a user-selected alias to a built-in agent provider and default options. Put aliases in any of these files:
+
+```yaml
+agents:
+  reviewer:
+    provider: claude
+    options:
+      model: opus
+  drafter:
+    provider: mistral_vibe
+  pi_reviewer:
+    provider: pi
+    options:
+      model: claude-sonnet-4-5
+```
+
+AWF checks alias sources in this order; the first definition for an alias wins:
+
+1. User config: `config.yaml` in `$AWF_CONFIG_HOME`, or `$XDG_CONFIG_HOME/awf` when `AWF_CONFIG_HOME` is unset.
+2. `.awf/config.local.yaml` in the project. Read only its `agents` key; keep this file out of version control for personal aliases.
+3. `.awf/config.yaml` in the project.
+4. A built-in provider name.
+
+Use the alias in an agent step:
+
+```yaml
+states:
+  review:
+    type: agent
+    provider: reviewer
+    prompt: "Review {{.inputs.path}}"
+    options:
+      allowed_tools: "Read,Grep"
+    on_success: done
+```
+
+AWF resolves the alias before execution and merges alias `options` under the step's `options`. Step options win on conflicts. An alias must name a built-in provider; aliases cannot point to other aliases. Defining an alias with the same name as a built-in provider silently overrides that provider for the applicable user/project. The resolved provider name and merged options are used by execution, tool proxying, and logs.
+
+Aliases are loaded by `awf run`, including `run --step`, and `awf resume`. `awf serve` and `awf acp-serve` do not load aliases. A malformed user or local alias file fails the command with a configuration error.
+
 ## Format
 
 ```yaml
@@ -13,6 +55,18 @@ inputs:
   max_tokens: 4000
   debug: false
 ```
+
+## Project reference
+
+Set an optional opaque reference at the top level of `.awf/config.yaml`:
+
+```yaml
+project_reference: "customer-acme-prod"
+```
+
+AWF copies the value into new execution state and propagates it through `awf run`, `awf resume`, nested workflows, isolated operations, interactive runs, `awf serve`, `awf acp-serve`, and `awf tui`. It is emitted only when configured, unchanged and without interpretation, in audit records, workflow/plugin event metadata, and OpenTelemetry spans. Resumes retain the reference persisted by the originating execution; changing or removing the config does not relabel that execution. The reference is attribution metadata only: it does not change workflow behavior, input handling, authorization, or plugin access.
+
+Treat the value as opaque telemetry data. Do not put secrets or other sensitive values in it. Empty, whitespace, Unicode, and path-like strings are accepted as configured values; omit the key to keep the field absent. Malformed project configuration can still make an entry point fail according to that entry point's configuration handling.
 
 ## Supported Types
 
@@ -31,15 +85,15 @@ Configure OpenTelemetry distributed tracing under the `telemetry:` key:
 # .awf/config.yaml
 telemetry:
   exporter: "localhost:4317"   # OTLP gRPC endpoint
-  service_name: "my-service"   # defaults to project name
+  service_name: "my-service"   # defaults to awf
 ```
 
 | Key | Type | Description |
 |-----|------|-------------|
-| `exporter` | string | OTLP gRPC endpoint (`host:port`). Tracing is disabled when absent. |
-| `service_name` | string | Service name reported in traces. Defaults to the AWF project name. |
+| `exporter` | string | OTLP gRPC endpoint (`host:port`). If absent, AWF checks standard OTEL endpoint variables. |
+| `service_name` | string | Service name reported in traces. Defaults to `awf` when no flag, config, or environment value is set. |
 
-Per-run overrides are available via `--otel-exporter` and `--otel-service-name` flags on `awf run`. CLI flags take precedence over config values.
+Per-run overrides are available via `--otel-exporter` and `--otel-service-name` flags on `awf run`. CLI flags take precedence over config values. If both are unset, AWF uses `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`, for the endpoint and `OTEL_SERVICE_NAME` for the service name. The fallback also applies to `awf serve` and `awf tui`.
 
 **Details**: [Distributed Tracing Reference](tracing.md)
 
@@ -47,7 +101,7 @@ Per-run overrides are available via `--otel-exporter` and `--otel-service-name` 
 
 Configure built-in and external plugins under the `plugins:` key:
 
-### Notification Plugin
+### Legacy Notification Plugin
 
 ```yaml
 plugins:
@@ -64,6 +118,41 @@ plugins:
 | `default_backend` | Backend used when `backend` input is omitted from `notify.send` |
 
 When both a config `default_backend` and an explicit `backend` input are set, the explicit input takes precedence.
+
+### Notifier Plugin
+
+Configure defaults for the standalone `notifier.*` plugin under its plugin key. These settings are separate from the legacy `plugins.notify` provider:
+
+```yaml
+plugins:
+  notifier:
+    backend: slack
+    default_channel: "#builds"
+```
+
+| Key | Description |
+|-----|-------------|
+| `backend` | Adapter runtime ID used when an operation omits `backend` |
+| `default_channel` | Channel used when an operation omits `channel` |
+
+The plugin reads these defaults during initialization. Per-operation `backend` and `channel` inputs override them. The plugin must be installed and enabled before `awf validate` or execution. See [Notifier Reference](notifier.md) for operation schemas and adapter requirements.
+
+### Tracker Plugin
+
+Configure the standalone `tracker` plugin in the persisted plugin settings file. The default backend applies when a Tracker operation omits `inputs.backend`; an operation-level value takes precedence.
+
+```json
+{
+  "tracker": {
+    "enabled": true,
+    "config": {
+      "backend": "jira"
+    }
+  }
+}
+```
+
+Use `<storage>/plugins/plugins.json`, or `/path/to/awf-state/plugins/plugins.json` when AWF runs with `--storage /path/to/awf-state`. For `awf serve`, use the XDG data directory's `awf/plugins/plugins.json`. Install and enable the selected adapter separately. See [Tracker Reference](tracker.md).
 
 ## Priority Order
 
@@ -136,7 +225,7 @@ AWF supports environment variables for configuration:
 |----------|-------------|
 | `AWF_PROMPT_PATH` | Custom path for prompt file resolution |
 | `AWF_AUDIT_LOG` | Audit trail file path, or `off` to disable (v0.6.7) |
-| `AWF_PLUGINS_PATH` | Colon-separated list of additional plugin search directories |
+| `AWF_PLUGINS_PATH` | One plugin search/install directory; overrides local and global plugin paths |
 | `AWF_SKILLS_PATH` | Single directory searched first for named skill resolution (overrides all discovery directories) |
 | `AWF_ROLES_PATH` | Single directory for named role resolution; replaces the entire discovery chain when set |
 
@@ -248,4 +337,4 @@ Secret inputs (keys matching `SECRET_*`, `API_KEY*`, `PASSWORD*`, `TOKEN*`) are 
 3. **Comments** - Document settings with YAML comments
 4. **Loop memory** - Set `max_results` for loops with 1000+ iterations
 5. **Large outputs** - Use `stream_to_file: true` for steps producing MB+ outputs
-6. **Tracing** - Set `telemetry.exporter` in config for persistent trace collection; use `--otel-exporter` for one-off debugging sessions
+6. **Tracing** - Set `telemetry.exporter` in config for persistent trace collection, or use standard OTEL environment variables; use `--otel-exporter` for one-off debugging sessions

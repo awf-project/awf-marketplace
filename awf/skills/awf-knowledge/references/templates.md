@@ -13,7 +13,7 @@ parameters:
   - name: model
     default: claude
   - name: timeout
-    default: 120
+    required: false
 states:
   ai-analyze:
     type: step
@@ -26,6 +26,8 @@ states:
 | `name` | Parameter identifier |
 | `required` | Must be provided |
 | `default` | Default value |
+
+Timeout parameters are presence-aware. Omit the parameter to inherit the caller context, use `0` to explicitly disable a template-local deadline, or pass a positive value to set one. See [Execution timeouts](timeouts.md).
 
 ## Template Usage
 
@@ -78,7 +80,7 @@ parameters:
   - name: method
     default: GET
   - name: timeout
-    default: 30
+    required: false
 states:
   http-request:
     type: step
@@ -87,6 +89,8 @@ states:
         --max-time {{parameters.timeout}} \
         "{{parameters.url}}"
 ```
+
+To explicitly disable a template-local deadline, pass `timeout: 0`. If a template defines a positive timeout default, callers can still override it with zero.
 
 ```yaml
 # Workflow using template

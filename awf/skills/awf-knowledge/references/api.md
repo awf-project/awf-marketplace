@@ -11,7 +11,47 @@ awf serve --host 0.0.0.0           # bind all interfaces
 awf serve --host 0.0.0.0 --port 8080
 ```
 
-The server shuts down gracefully on SIGINT or SIGTERM.
+The server shuts down gracefully on SIGINT or SIGTERM. It cancels active executions, then waits up to 5 seconds for each execution goroutine to record its terminal history outcome before closing the history store. Idle shutdown returns immediately.
+
+## Shutdown and history persistence
+
+When `awf serve` receives SIGINT or SIGTERM:
+
+1. Cancel active executions through the Bridge.
+2. Wait up to 5 seconds for the execution goroutines to record their outcomes.
+3. Record any execution still running at the deadline as `failed` with the reason `server shut down before the execution finished`.
+4. Close the history store and exit.
+
+Executions that observe cancellation before the deadline keep their normal terminal outcome, commonly `cancelled` with `command execution: context canceled`. The fallback record uses the tracked workflow metadata and `attempt: 1`; the live attempt number is not available to the shutdown path. The 5-second bound is intentionally below Docker's default 10-second stop grace period.
+
+This preserves a history row for every execution that was interrupted by server shutdown. Query it with the history endpoint after the server restarts:
+
+Use a long-running workflow to exercise the shutdown path:
+
+```yaml
+name: shutdown-demo
+states:
+  initial: wait
+  wait:
+    type: step
+    command: sleep 30
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+```bash
+# Save the YAML under .awf/workflows/shutdown-demo.yaml, start awf serve,
+# and run it through POST /api/workflows/local/shutdown-demo/run.
+curl http://localhost:2511/api/history
+```
+
+The HTTP server does not load agent aliases from AWF configuration. Use `awf run` or `awf resume` for workflows that depend on aliases.
+
+Each request's cancellation propagates into workflow execution. A disconnected client or cancelled request can stop active work and triggers executor cleanup; do not treat an API request as an unbounded background execution unless the caller deliberately keeps its context alive.
+
+The standalone server uses bounded read, write, and idle timeouts. Set explicit `--host` and `--port` values when exposing it beyond localhost.
 
 **Interactive API docs:** `http://localhost:2511/docs` — Swagger UI with auto-generated OpenAPI 3.1 spec.
 
@@ -161,6 +201,60 @@ curl -X POST http://localhost:2511/api/workflows/speckit/specify/run \
 
 Use the returned `execution_id` to monitor progress via SSE or poll for status.
 
+### Pack context for API runs
+
+When `POST /api/workflows/{pack}/{workflow}/run` starts a pack workflow, the execution keeps that pack as its effective context. `call_workflow` can therefore use either a bare helper name from the same pack or an explicit `<pack>/<workflow>` name. Nested calls and `{{.awf.prompts_dir}}` / `{{.awf.scripts_dir}}` resolve using the executing workflow's pack, including project-local overrides.
+
+Example pack layout:
+
+```text
+workflows/
+  parent.yaml
+  helper.yaml
+```
+
+`workflows/parent.yaml` can call the sibling workflow without a namespace:
+
+```yaml
+name: parent
+version: "1.0.0"
+states:
+  initial: call_helper
+  call_helper:
+    type: call_workflow
+    workflow: helper
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+It can also call a workflow through an explicit pack namespace:
+
+```yaml
+name: parent
+version: "1.0.0"
+states:
+  initial: call_helper
+  call_helper:
+    type: call_workflow
+    workflow: speckit/helper
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+Start either form with the pack-scoped API route:
+
+```bash
+curl -X POST http://localhost:2511/api/workflows/speckit/parent/run \
+  -H "Content-Type: application/json" \
+  -d '{"inputs": {}}'
+```
+
+See [Workflow syntax - Pack Workflow Resolution](workflow-syntax.md#pack-workflow-resolution) for resolution order, nested context, and parallel-branch behavior.
+
 ### List Active Executions
 
 ```
@@ -208,6 +302,8 @@ curl http://localhost:2511/api/executions/550e8400-e29b-41d4-a716-446655440000
 }
 ```
 
+When the requested identifier is a stable workflow ID and no live session matches it, the facade-backed status lookup returns the latest persisted attempt in that workflow lineage. A live session always takes precedence. Resumed attempts remain distinct in history even though status follows the stable workflow ID.
+
 ### Cancel an Execution
 
 ```
@@ -215,6 +311,8 @@ DELETE /api/executions/{id}
 ```
 
 Sends a cancellation signal. The execution stops at the next safe checkpoint.
+
+Cancellation is persisted as a terminal execution outcome and does not create a local timeout. Configure workflow deadlines with the `timeout` field; see [Execution timeouts](timeouts.md).
 
 ```bash
 curl -X DELETE http://localhost:2511/api/executions/550e8400-e29b-41d4-a716-446655440000
@@ -255,7 +353,7 @@ data: {"type":"step.started","step":"build","timestamp":"2026-05-17T10:00:01Z"}
 
 data: {"type":"output.line","step":"build","line":"Compiling...","timestamp":"2026-05-17T10:00:02Z"}
 
-data: {"type":"step.done","step":"build","status":"success","timestamp":"2026-05-17T10:00:05Z"}
+data: {"type":"step.done","step":"build","status":"success","cost_usd":0.0034287,"timestamp":"2026-05-17T10:00:05Z"}
 
 data: {"type":"terminal","status":"success","timestamp":"2026-05-17T10:00:12Z"}
 ```
@@ -265,16 +363,17 @@ data: {"type":"terminal","status":"success","timestamp":"2026-05-17T10:00:12Z"}
 | Type | Emitted when |
 |------|-------------|
 | `step.started` | A step begins executing |
-| `step.done` | A step finishes (replaces `step.completed` in facade path; check `status` field) |
+| `step.done` | A step completes successfully (facade event) |
+| `step.failed` | A terminal step failure (facade event; includes retained partial cost when available) |
 | `step.completed` | A step finishes (check `exit_code` for outcome) |
 | `output.line` | A streaming output line from a running step |
 | `workflow.completed` | Workflow reaches a terminal success state |
 | `workflow.failed` | Workflow reaches a terminal failure state |
 | `input.required` | Workflow is paused waiting for user input |
 
-The facade event types (`step.done`, `output.line`, `terminal`) are the canonical events. Legacy types remain for backward compatibility.
+The facade event types (`step.done`, `step.failed`, `output.line`, `terminal`) are canonical. Legacy `step.completed` events remain for backward compatibility; use the event type or `status` to classify the outcome rather than assuming every terminal step is successful.
 
-Each event is a JSON object with at minimum `type` and `timestamp` fields. Step events include `step` (state name). `step.completed` includes `exit_code`. `input.required` includes `prompt` with the text shown to the user.
+Each event is a JSON object with at minimum `type` and `timestamp` fields. Step events include `step` (state name). Completion and failure step frames preserve cost presence: explicit provider-reported zero is `"cost_usd": 0`, while unavailable pricing omits the key. Failed frames can retain partial provider cost. Step frames do not include the provider-reported `Model`; read it from persisted workflow state instead. `step.completed` includes `exit_code`. `input.required` includes `prompt` with the text shown to the user.
 
 **`input.required` example:**
 
@@ -282,15 +381,60 @@ Each event is a JSON object with at minimum `type` and `timestamp` fields. Step 
 data: {"type":"input.required","prompt":"Enter the deployment target:","timestamp":"2026-05-17T10:00:08Z"}
 ```
 
-Clients receiving `input.required` should display the `prompt` to the user and submit the response via `POST /api/executions/{id}/resume`.
+Clients receiving `input.required` should display the `prompt` to the user and submit the response via `POST /api/executions/{id}/respond` with a `response.value` body. The response route is session-scoped and returns `204 No Content` when accepted.
 
-### Get Synchronous Terminal Result
+## Interactive conversations over HTTP
+
+Use the execution ID as the conversation boundary. Start a workflow whose agent step has `mode: conversation`, subscribe to that execution's SSE stream, and send replies to the same execution ID.
+
+```yaml
+name: http-chat
+version: "1.0.0"
+states:
+  initial: chat
+  chat:
+    type: agent
+    provider: opencode
+    mode: conversation
+    prompt: "Start the conversation."
+    conversation: {}
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+1. Start the workflow and retain `execution_id`:
+
+   ```bash
+   curl -X POST http://localhost:2511/api/workflows/local/http-chat/run \
+     -H "Content-Type: application/json" \
+     -d '{"inputs": {}}'
+   ```
+
+2. Subscribe to `GET /api/executions/{id}/events`. The stream emits `input.required` while the conversation waits for a reply and `workflow.completed` when an empty reply ends the conversation.
+
+3. Send the reply to the same execution:
+
+   ```bash
+   curl -X POST http://localhost:2511/api/executions/550e8400-e29b-41d4-a716-446655440000/respond \
+     -H "Content-Type: application/json" \
+     -d '{"response":{"prompt_id":"","value":"Continue with the deployment."}}'
+   ```
+
+   A successful response is `204 No Content`. Send `value: ""` to exit interactive conversation mode.
+
+4. Use `GET /api/executions/{id}` to inspect the execution status. Never reuse a response across execution IDs; each HTTP session has its own input capability and provider session.
+
+The HTTP adapter supplies a non-blocking, unbound preflight capability so session-backed conversation workflows pass validation. It does not bind stdin. If code attempts an HTTP input read without an execution-scoped response, AWF returns an explicit error instead of blocking or returning empty input. Responses are valid only for the execution ID that issued `input.required`.
+
+### Respond to input or get the terminal result
 
 ```
 POST /api/executions/{id}/respond
 ```
 
-Blocks until the execution reaches a terminal state, then returns the final `terminal` event as a JSON response. Use this for clients that cannot consume SSE.
+With no request body, blocks until the execution reaches a terminal state, then returns the final `terminal` event as a JSON response. Use this form for clients that cannot consume SSE. For an interactive conversation, send a JSON `response` body as described above; the server delivers it to the matching session and returns `204 No Content`.
 
 ```bash
 curl -X POST http://localhost:2511/api/executions/550e8400-e29b-41d4-a716-446655440000/respond

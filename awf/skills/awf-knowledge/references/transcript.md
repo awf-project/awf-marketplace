@@ -4,7 +4,7 @@
 
 AWF records a canonical, append-only JSONL transcript of every agent step execution. Each run produces a single file containing all user messages, assistant responses, tool calls, and tool results in chronological order.
 
-- Automatic — no configuration required; enabled for all `awf run` executions
+- Automatic — no configuration required; enabled for `awf run` and `awf resume` executions
 - Provider-agnostic — normalises Claude, Gemini, Codex, Copilot, and OpenAI-compatible output into a unified schema
 - Replayable — one file per run ID; reader replays events in order
 - Nested — `call_workflow` sub-executions append to the same transcript file
@@ -15,7 +15,7 @@ AWF records a canonical, append-only JSONL transcript of every agent step execut
 storage/transcripts/<run-id>.jsonl
 ```
 
-- `<run-id>` is a unique identifier generated per `awf run` invocation
+- `<run-id>` is a unique identifier generated per run or resume attempt
 - Path is relative to the working directory where AWF was invoked
 - Each line is a self-contained JSON object (an `Event`)
 
@@ -43,6 +43,8 @@ Each line in the file is an `Event`:
 | `content` | array | Ordered list of `ContentBlock` objects |
 | `run_id` | string | Unique run identifier; same value across all events in one file |
 | `metadata` | object | Step name, provider, and other execution context |
+
+Agent-step metadata uses resolved option values for fields it records. The provider-reported `Model` field is persisted in workflow step state, but is not included in transcript payloads yet.
 
 ### ContentBlock types
 
@@ -95,6 +97,25 @@ Each element of `content` is one of:
 {"type": "error", "message": "provider timeout after 120s"}
 ```
 
+## Step completion payload
+
+`step.completed` and `step.failed` transcript events preserve provider-reported cost presence:
+
+```json
+{
+  "event": "step.completed",
+  "step": "review",
+  "payload": {
+    "kind": "agent",
+    "cost_usd": 0.0034287
+  }
+}
+```
+
+Use `cost_usd` for the step's provider charge in USD. An explicit provider-reported zero serializes as `"cost_usd": 0`; unavailable pricing omits the key. Failed steps can include a cost when the provider emitted partial usage before failing. Do not infer a price from token counts.
+
+For a conversation step, the cost is the sum of newly executed turns in that invocation. Do not carry historical session cost into a later resumed invocation.
+
 ## Querying with jq
 
 ```bash
@@ -142,3 +163,5 @@ The transcript and audit trail serve different purposes:
 | Configurable | Yes (`AWF_AUDIT_LOG`) | No (always on) |
 
 See [Audit Trail Reference](audit-trail.md) for workflow-level execution history.
+
+Resumed attempts use the same transcript setup as new runs and write their own attempt file keyed by the new run ID. Join the transcript's run ID to history, then use the audit/event/span correlation tuple to relate the attempt to its workflow lineage and resume parent. Nested workflows continue to append to the active attempt's transcript according to the existing transcript rules.

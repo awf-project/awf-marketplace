@@ -16,9 +16,9 @@ Produce an evidence-based audit against a specific AWF CLI version. Separate req
 
 ## Gather authoritative evidence
 
-Use [AWF reference routing](references/optimizations.md#reference-routing) to read relevant `awf-knowledge` references from the bundled sibling skill when available. Do not load its entire documentation or require it to be installed separately.
+Use [AWF reference routing](references/optimizations.md#reference-routing) to read relevant `awf-knowledge` references from the bundled sibling skill when available. For schema compatibility work, also read [Workflow schemas and migration](../awf-knowledge/references/schema.md) and [Step catalog](../awf-knowledge/references/step-catalog.md). Do not load the entire documentation or require it to be installed separately.
 
-Verify version-sensitive findings against the target's official documentation, release notes, and, when ambiguous, parser, validator, executor, and tests. Official upstream: https://github.com/awf-project/cli. Prefer tagged or commit-pinned evidence over moving branch URLs. A local checkout is useful only when its revision is known.
+Verify version-sensitive findings against the [shared AWF CLI documentation portal](https://docs.awf-project.ai/cli/), release notes, and, when ambiguous, parser, validator, executor, and tests. Official source upstream: https://github.com/awf-project/cli. Prefer tagged or commit-pinned evidence over moving branch URLs. A local checkout is useful only when its revision is known.
 
 Bundled knowledge is a discovery aid, not proof of compatibility. References may disagree or lag the implementation. Resolve conflicts against the relevant target source and tests; otherwise mark the finding uncertain. Never invent an introduction or removal version. See [migration candidates](references/migrations.md).
 

@@ -10,6 +10,18 @@
 
 > Error codes are consistent across all AWF interfaces — the same exit code semantics apply whether running via awf run, awf serve, awf tui, or awf acp-serve (ACP uses JSON-RPC error objects but maps to the same categories).
 
+## Persisted Completion Outcomes
+
+For new audit and execution-history records:
+
+- Pair `status: success` with exit code `0`.
+- Pair `status: failure` or `status: cancellation` with a non-zero exit code.
+- Preserve an explicit non-zero terminal or step code.
+- Use code `3` (`Execution Error`) when a failure or cancellation has no more precise code.
+- Keep the normalized code identical in audit and history. Cancellation remains `cancelled` in execution history and `cancellation` in the audit trail.
+
+These guarantees apply to both initial runs and resumes. Existing audit records are not migrated.
+
 ## Exit Code 0: Success
 
 Workflow reached terminal state with `status: success`.

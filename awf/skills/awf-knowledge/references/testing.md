@@ -950,7 +950,7 @@ tests/integration/
 
 ## CLI Provider Delegation Tests
 
-CLI agent providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, GitHub Copilot) share Execute/ExecuteConversation orchestration via `baseCLIProvider`. Tests are split between shared orchestration coverage and per-provider delegation validation.
+CLI agent providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot) share Execute/ExecuteConversation orchestration via `baseCLIProvider`. Tests are split between shared orchestration coverage and per-provider delegation validation.
 
 ```
 internal/infrastructure/agents/
@@ -960,6 +960,8 @@ internal/infrastructure/agents/
 ├── codex_provider_delegation_test.go       # Codex hooks wire correctly through base
 ├── gemini_provider_migration_test.go       # Gemini delegation and session resume post-refactor
 ├── mistral_vibe_provider_unit_test.go      # Mistral Vibe args, MCP injection, config sanitization, option validation
+├── pi_provider_unit_test.go                # pi args, session handling, output failures, usage aggregation, option validation
+├── pi_provider_parse_display_events_test.go # pi JSON event parsing and display extraction
 └── opencode_provider_delegation_test.go    # OpenCode delegation (nil validateOptions hook)
 ```
 

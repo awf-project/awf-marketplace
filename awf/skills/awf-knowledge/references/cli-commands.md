@@ -12,10 +12,14 @@
 | `awf list` | List available workflows |
 | `awf status <id>` | Show execution status |
 | `awf validate <workflow>` | Validate syntax |
+| `awf schema list` | List bundled workflow schema artifacts |
+| `awf schema get <version>` | Show a workflow schema and plugin operation metadata |
+| `awf schema catalog <version>` | Emit the core step catalog, optionally with plugin discovery |
+| `awf migrate <workflow>` | Preview or save a workflow schema migration |
 | `awf diagram <workflow>` | Generate workflow visualization |
 | `awf history` | Show execution history |
 | `awf config show` | Display project config |
-| `awf providers list` | List registered agent providers (includes `mistral_vibe`) |
+| `awf providers list` | List registered agent providers (includes `mistral_vibe` and `pi`) |
 | `awf plugin list` | List installed plugins |
 | `awf plugin init <name>` | Scaffold a new operation plugin repository |
 | `awf plugin install <owner/repo>` | Install plugin from GitHub Releases |
@@ -109,10 +113,12 @@ awf workflow install myorg/speckit
 awf run speckit/specify --input file=main.go
 ```
 
-**Pack resolution order** (for `{{.awf.prompts_dir}}` and `{{.awf.scripts_dir}}` inside a pack workflow):
-1. `.awf/prompts/<pack-name>/` — local user override (project-level)
-2. Pack's embedded `prompts/` directory — pack-provided default
-3. `$XDG_CONFIG_HOME/awf/prompts/` — global XDG fallback
+**Pack resolution order** (for `{{.awf.prompts_dir}}` and `{{.awf.scripts_dir}}` inside every pack workflow, including nested calls):
+1. `.awf/prompts/<pack-name>/` or `.awf/scripts/<pack-name>/` — local user override (project-level)
+2. The effective pack's embedded `prompts/` or `scripts/` directory — pack-provided default
+3. `$XDG_CONFIG_HOME/awf/prompts/` or `$XDG_CONFIG_HOME/awf/scripts/` — global XDG fallback
+
+AWF tracks the effective pack per execution. A nested call uses its target pack for unqualified workflow names and for `command`, `dir`, `script_file`, and `prompt_file` path resolution. The caller's pack is restored after the child returns, and parallel branches keep separate contexts. Resolution is per file, so a local override directory may contain only some files; missing files still fall back to the embedded pack before the global directory.
 
 Place a file at `.awf/prompts/<pack>/override.md` to override any pack-embedded prompt without modifying the pack.
 
@@ -128,8 +134,10 @@ Place a file at `.awf/prompts/<pack>/override.md` to override any pack-embedded 
 | `--breakpoint, -b` | Pause at specific steps |
 | `--skip-plugins` | Skip loading and executing plugins |
 | `--validator-timeout` | Timeout for validator plugins (e.g. `30s`) |
-| `--otel-exporter` | OTLP gRPC endpoint for distributed tracing (overrides `telemetry.exporter` in config) |
-| `--otel-service-name` | Service name for traces (overrides `telemetry.service_name` in config) |
+
+`--validator-timeout` applies only to validator plugins. Workflow execution deadlines are configured with each state's optional `timeout` field; omission does not impose a CLI default. See [Execution timeouts](timeouts.md).
+| `--otel-exporter` | OTLP gRPC endpoint for distributed tracing (overrides `telemetry.exporter` in config and endpoint environment fallbacks) |
+| `--otel-service-name` | Service name for traces (overrides `telemetry.service_name` in config and `OTEL_SERVICE_NAME`) |
 
 ### Error Behavior
 
@@ -162,6 +170,8 @@ awf run deploy --verbose
 | `buffered` | Collects step output and writes it at completion. Same agent-step display filtering as `streaming`. |
 | `silent` | Suppresses all terminal output. Post-processing still runs; template variables are still populated. |
 
+External plugins may opt into the streaming RPC. The Docker plugin uses it for `docker.build`, `docker.run`, and `type: docker.run`; captured output and final step results remain available in every mode. Plugins without streaming support use the existing unary execution path.
+
 **Agent step display filtering with `--output streaming` or `buffered`:**
 
 The `output_format` field on an agent step controls what appears on the terminal:
@@ -173,7 +183,7 @@ The `output_format` field on an agent step controls what appears on the terminal
 
 `--output silent` suppresses agent output regardless of `output_format`. Template interpolation (e.g. `{{.states.step.Output}}`) is unaffected by the output mode — `state.Output` always contains the full agent response.
 
-**`--verbose` with agent steps:** When combined with `--output streaming` or `buffered`, adds `[tool: Name(Arg)]` markers interleaved with filtered text output. Has no effect when `output_format: json` (NDJSON passes through unchanged). Tool arguments are truncated to 40 characters. Applies to all providers: Claude, Codex, Gemini, Mistral Vibe, OpenCode, OpenAI-Compatible, GitHub Copilot.
+**`--verbose` with agent steps:** When combined with `--output streaming` or `buffered`, adds `[tool: Name(Arg)]` markers interleaved with filtered text output. Has no effect when `output_format: json` (NDJSON passes through unchanged). Tool arguments are truncated to 40 characters. Applies to all providers: Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, OpenAI-Compatible, GitHub Copilot.
 
 **Details**: [Agent Steps - Streaming Output Display](agent-steps.md#streaming-output-display)
 
@@ -216,6 +226,44 @@ awf run deploy
 ```
 
 **Details**: [Interactive Input Collection](interactive-inputs.md)
+
+### Execution Preflight
+
+Before `awf run` changes state or starts an audit attempt, it validates the effective workflow and executable operation/agent templates, resolves agent aliases, checks provider configuration and readiness, and verifies that required conversation input is available without consuming stdin. Workflow `requires` prerequisites are checked before this setup in full, targeted-step (`--step`), and interactive (`--interactive`) runs. A missing prerequisite therefore prevents prompt or skill loading, interactive state initialization and input consumption, targeted-step template expansion, provider invocation, command execution, and `workflow.started` output. When prerequisites are satisfied, these modes follow their normal execution paths. See [Configuration - Agent Aliases](configuration.md#agent-aliases) and [Validation - Workflow requirements](validation.md#workflow-requirements).
+
+`--skip-plugins` applies consistently to full, targeted-step, and interactive runs: it skips AWF- and agent-plugin prerequisite checks and plugin startup, while other validation remains enabled. Use it only when plugin-dependent prerequisites and capabilities are intentionally out of scope; plugin operations and custom step types may then be unavailable.
+
+```yaml
+name: guarded-step
+requires:
+  plugins:
+    release-tools: ">=1.0.0"
+states:
+  initial: publish
+  publish:
+    type: operation
+    operation: release-tools.publish
+    inputs:
+      artifact: "{{.inputs.artifact}}"
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+```bash
+awf run guarded-step --step publish --input artifact=app.tar.gz
+awf run guarded-step --interactive
+awf run guarded-step --step publish --skip-plugins  # bypasses prerequisite checks
+```
+
+```bash
+# Invalid provider configuration fails before execution
+awf run review --input path=main.go
+# Error: provider preflight failed: ...
+```
+
+Read [Validation - Execution Preflight](validation.md#execution-preflight) for the check boundary and side-effect guarantees.
 
 ### Workflow Help
 
@@ -293,6 +341,25 @@ Controls which step re-execution begins from. States after the target step are a
 
 **State cleanup**: when `--from previous` or `--from <step-name>` is used, all step states recorded after the target step are deleted atomically before execution resumes.
 
+Resume preflight resolves agent aliases and validates the saved input snapshot after applying any `--input` overrides before state cleanup or execution. If validation, alias resolution, or provider/input readiness fails, AWF leaves the saved execution unchanged and does not start an audit attempt.
+
+Each resume allocates and saves a new attempt with a cleared exit code. The predecessor keeps its original failure or cancellation code; audit and history record the resumed attempt's own result. See [History and attempt lineage](history-lineage.md#exit-code-isolation-between-attempts).
+
+Resume starts the enabled plugin system before preflight and shuts it down on every exit path. Plugin-provided operations, custom step types, validators, and event subscriptions are therefore available during the resumed run. A plugin that fails to start fails the command with `failed to initialize plugins`; `resume` has no `--skip-plugins` flag.
+
+Resume shares run execution setup and result handling: configure OTLP tracing with the same flags or project/environment settings, use the same output modes, and retain structured step results. Resume-created audit records, transcripts, plugin events, and spans carry the new attempt's correlation tuple; cleanup runs on success, failure, and setup errors.
+
+Resume preserves the saved timeout presence and cancellation semantics. An input override that changes a timeout is validated before execution and does not mutate the saved execution when preflight fails.
+
+Pack-backed top-level runs are resumed from the pack that started them. AWF persists the pack name with the execution state, reloads the workflow through the pack loader, and restores pack-aware paths such as `{{.awf.scripts_dir}}` and `{{.awf.prompts_dir}}`. Do not repeat the pack/workflow argument when resuming:
+
+```bash
+awf run speckit/review
+awf resume <workflow-id>
+```
+
+Local runs do not persist a pack name. State created before pack-aware resume support also resumes through the local workflow loader. A child run started by `call_workflow` does not independently record a pack name, so this behavior applies to top-level pack runs.
+
 **Execution summary ordering**: after resume completes, the execution summary lists steps in workflow-defined order, identical to `awf run` (Initial → default path → terminal).
 
 ```bash
@@ -349,11 +416,12 @@ Validate workflow syntax.
 
 ```bash
 awf validate <workflow> [--verbose] [--skip-plugins]
+awf validate --dir <directory> [--verbose] [--skip-plugins]
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--skip-plugins` | Skip validator plugins during validation |
+| `--skip-plugins` | Do not start plugin processes or run plugin validators; skip AWF- and agent-plugin prerequisite checks |
 
 **Validates:**
 - YAML syntax
@@ -363,7 +431,41 @@ awf validate <workflow> [--verbose] [--skip-plugins]
 - Template references
 - Input definitions
 - Parallel strategies
+- Registered operations and custom step types from enabled plugins
+- Validator plugins, unless `--skip-plugins` is set
 - Operations from disabled plugins (emits actionable warnings, not errors)
+
+By default, validation starts enabled plugin processes so it can resolve operation and step-type schemas and run validators. A plugin startup failure makes validation fail with `failed to initialize plugins`. With `--skip-plugins`, AWF uses built-in providers only: plugin validators are skipped, and references to external operations or step types fail as unknown.
+
+`awf validate` does not resolve agent aliases or check provider readiness. An unknown provider or alias fails at the start of `awf run` or `awf resume` instead.
+
+Single-workflow and `--pack` validation use the full plugin-aware service. `--dir` validates each workflow through the configured validation service and prerequisite registries, preserving per-file results and diagnostics across mixed-validity directories. It still uses the project operation provider to check operation existence and input schemas, including built-in operations, but does not run plugin validators or the other project-level analyzers. `--skip-plugins` skips both plugin prerequisite checks and plugin startup; it does not disable other validation. See [Validation - Plugin-aware workflow validation](validation.md#plugin-aware-workflow-validation) for the service boundaries and `--skip-plugins` behavior.
+
+Invalid `--format` values remain user-facing errors: AWF preserves the diagnostic and returns the command's user-error exit status instead of reporting an internal failure.
+
+## awf schema
+
+Discover versioned workflow contracts without executing a workflow.
+
+```bash
+awf schema list [-f json|table]
+awf schema get <version> [-f json|table]
+awf schema catalog <version> [--installed|--environment] [-f json]
+```
+
+`schema list` reports each artifact's ID, version, digest, and associated CLI build. `schema get` returns the immutable core artifact, installed-plugin operation metadata, and diagnostics. The default catalog is offline. `--installed` reads static plugin manifests without starting plugin code; `--environment` may initialize enabled plugins and probe providers, so use it only in a trusted environment. Neither catalog mode runs workflows.
+
+## awf migrate
+
+Preview a workflow migration before writing it.
+
+```bash
+awf migrate <workflow> --to <version> --diagnostics-json -f json
+awf migrate <workflow> --to <version> --write \
+  --source-revision '<sha256-from-preview>'
+```
+
+Preview output includes the source and target schema, migration path, source revision, draft, diff, and diagnostics. `--diagnostics-json` emits structured source candidates and manual actions even when preview fails. `--write` requires `--source-revision`; AWF rejects a stale revision or a blocking manual-resolution diagnostic. The write is compare-and-save guarded and preserves raw YAML presentation and unknown fields. See [Workflow schemas and migration](schema.md).
 
 ## awf diagram
 
@@ -435,22 +537,26 @@ awf history [flags]
 | Flag | Description |
 |------|-------------|
 | `--workflow, -w` | Filter by workflow |
+| `--workflow-id` | Filter by stable workflow ID |
 | `--status, -s` | Filter: success, failed, interrupted |
 | `--since` | Since date (YYYY-MM-DD) |
 | `--limit, -n` | Max entries (default: 20) |
 | `--stats` | Statistics only |
 
-Execution IDs are displayed in full (36-character UUIDs) and workflow names are never truncated. Columns auto-size to fit the content. Copy an ID directly from the output to use with `awf status` or `awf resume`.
+Execution IDs and stable workflow IDs are displayed in full (36-character UUIDs), and workflow names are never truncated. Each row also shows the attempt ordinal and predecessor run ID when the run was resumed. Columns auto-size to fit the content. Copy the stable workflow ID to inspect the latest attempt with `awf status` or to continue it with `awf resume`; copy a run ID when you need to identify a specific history row.
 
 ```bash
 # Recent
 awf history
-# ID                                    WORKFLOW  STATUS   STARTED              DURATION
-# 550e8400-e29b-41d4-a716-446655440000  deploy    success  2025-12-01 10:05:00  4.2s
-# 3f9a1c2d-0e4b-47f8-b123-9d8e7c6b5a4f  deploy    failed   2025-11-30 18:42:11  1.1s
+# ID                                    WORKFLOW ID                           ATTEMPT  RESUMED FROM                          WORKFLOW  STATUS   DURATION  COMPLETED
+# 550e8400-e29b-41d4-a716-446655440000  7b2c...                             1        -                                     deploy    success  4.2s      2025-12-01 10:05:04
+# 3f9a1c2d-0e4b-47f8-b123-9d8e7c6b5a4f  7b2c...                             2        550e8400-e29b-41d4-a716-446655440000  deploy    failed   1.1s      2025-12-01 10:06:11
 
 # Filter
 awf history -w deploy -s failed --since 2025-12-01
+
+# Filter all attempts belonging to one workflow lineage
+awf history --workflow-id 7b2c0000-0000-0000-0000-000000000001 --limit 50
 
 # Stats
 awf history --stats
@@ -458,6 +564,8 @@ awf history --stats
 # Use a full ID from history output directly
 awf status 550e8400-e29b-41d4-a716-446655440000
 ```
+
+History JSON includes `workflow_id`, `attempt`, and `resumed_from_id` in addition to the run `id`. Repeated resumes create distinct rows; they do not overwrite the predecessor attempt.
 
 ## awf config
 
@@ -498,9 +606,9 @@ awf plugin enable <plugin-name>          # Enable a plugin
 awf plugin disable <plugin-name>         # Disable a plugin
 ```
 
-**Plugin location:** `$XDG_DATA_HOME/awf/plugins/` (~/.local/share/awf/plugins/)
+**Plugin locations:** `AWF_PLUGINS_PATH` (if set), `.awf/plugins/`, then `$XDG_DATA_HOME/awf/plugins/` (~/.local/share/awf/plugins/). Discovery uses this order; an earlier copy wins.
 
-Built-in providers (`github`, `http`, `notify`) are listed with `TYPE=builtin`. External plugins show `TYPE=external`. The `SOURCE` column shows the GitHub `owner/repo` for installed plugins. Disabling any plugin gates its operations at both `awf validate` and `awf run` time.
+Built-in providers (`github`, `http`, `notify`) are listed with `TYPE=builtin`. External plugins, including the Notifier plugin, show `TYPE=external`. The `SOURCE` column shows the GitHub `owner/repo` for installed plugins. Disabling any plugin gates its operations at both `awf validate` and `awf run` time.
 
 ### awf plugin init
 
@@ -566,6 +674,7 @@ awf plugin list
 awf plugin list --operations
 # github: get_issue, get_pr, create_issue, create_pr, add_labels, add_comment, list_comments, batch
 # notify: send
+# awf-plugin-notifier: send, update, react, upload
 
 # Show step-type and validator capability details
 awf plugin list --step-types --validators
@@ -577,6 +686,7 @@ awf plugin list --step-types --validators
 awf plugin install myorg/awf-plugin-slack
 awf plugin install myorg/awf-plugin-slack@v1.2.0   # pin version
 awf plugin install myorg/awf-plugin-slack --force   # reinstall
+awf plugin install myorg/awf-plugin-slack --global  # install for all projects
 
 # Update to latest release
 awf plugin update awf-plugin-slack
@@ -600,8 +710,11 @@ awf plugin disable notify   # also works for built-ins
 |------|-------------|
 | `@<version>` | Pin to a specific release tag (e.g. `owner/repo@v1.2.0`) |
 | `--force` | Reinstall even if already installed |
+| `--global` | Install in `$XDG_DATA_HOME/awf/plugins/`, regardless of local or environment-selected destinations |
 
-Downloads the platform-matched binary from GitHub Releases, verifies SHA-256 checksum against the release manifest, and atomically installs via temp-file rename. Requires `gh` CLI or `GITHUB_TOKEN` for private repositories.
+Without `--global`, install into the first existing destination in this order: `AWF_PLUGINS_PATH` (when set), `.awf/plugins/`, then `$XDG_DATA_HOME/awf/plugins/`. `AWF_PLUGINS_PATH` is exclusive; it does not add fallback paths. Use `--global` to select the XDG directory explicitly. The selected destination is fixed for the whole operation; AWF does not fall back after creating or installing there.
+
+Downloads the platform-matched binary from GitHub Releases, verifies SHA-256 against the release manifest, stages and validates the archive, then atomically commits the plugin and state. Installation uses a per-destination lock and recovery record: failed preparation, cancellation, or persistence does not replace a prior installation; cleanup failures preserve recovery evidence. Requires `gh` CLI or `GITHUB_TOKEN` for private repositories.
 
 Version pinning uses inline exact SemVer only:
 
@@ -620,7 +733,7 @@ Invalid forms: `owner/repo@>=1.0.0`, `owner/repo@1.2`, `owner/repo@latest`, and 
 
 ### awf plugin update
 
-Fetches the latest release from the stored `SOURCE` repository and atomically replaces the binary. Requires the plugin to have been installed via `awf plugin install`.
+Fetches the latest release from the stored `SOURCE` repository and atomically replaces the selected discovered installation. Requires the plugin to have been installed via `awf plugin install`. If local and global copies exist, discovery precedence selects the local copy; use the relevant destination/discovery override when updating another copy.
 
 ### awf plugin verify
 
@@ -630,11 +743,12 @@ Verify SHA-256 checksum integrity of installed plugin binaries.
 awf plugin verify                        # verify all installed plugins
 awf plugin verify <name>                 # verify a specific plugin
 awf plugin verify <name> --update        # recompute and persist checksum
+awf plugin verify <name>... --update     # approve each selected installation
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--update` | Recompute and store the checksum for the named plugin |
+| `--update` | Recompute and store the checksum for each selected installation |
 
 Output shows a status table with one row per plugin:
 
@@ -650,6 +764,8 @@ awf-plugin-echo      MISSING
 | `PASS` | Stored checksum matches current binary |
 | `FAIL` | Binary has changed since install |
 | `MISSING` | No stored checksum (plugin installed before integrity verification was added) |
+
+Checksums are keyed by installed binary path, not only by plugin name. Local and global copies can therefore have different trusted digests. `verify` checks the first discovered installation for each name; `--update` approves that selected binary. Use an explicit discovery override when selecting a different copy. Legacy name-only checksum state remains readable.
 
 Use `--update` after an intentional binary replacement (e.g. a manual local build) to record the new checksum without reinstalling. For a clean reinstall from the source repository, use `awf plugin install --force`.
 
@@ -694,7 +810,10 @@ Invalid forms: `owner/repo@>=1.0.0`, `owner/repo@1.2`, `owner/repo@latest`, and 
 **Behavior:**
 - Downloads and verifies SHA-256 checksum against the release manifest
 - Validates `awf-pack.yaml` including CLI version constraints
-- Warns if the pack declares plugin dependencies not currently installed
+- Discovers actual AWF and agent-plugin state without changing plugin state
+- Reports each dependency once with a status (`satisfied`, `absent`, `disabled`, `incompatible`, or `unverifiable`) and any requested AWF version constraint; workflow-specific requirements identify the workflow that needs them, and agent-plugin entries include their provider
+- Gives installation advice only for missing plugins; disabled plugins get `awf plugin enable <name>` advice, and version conflicts recommend a compatible AWF release for built-ins or a compatible plugin version for external plugins
+- Writes satisfied dependency statuses to stdout in normal text mode and warnings to stderr
 - Dirty dev builds (e.g., `v0.8.1-3-gabcdef-dirty` from `git describe`) fall back to version `999.0.0` for constraint evaluation, satisfying all constraints
 - Enforces 1MB size limit on manifest reads (OOM protection)
 
@@ -726,7 +845,7 @@ Also shows a `(local)` entry when `.awf/workflows/` contains workflow files.
 awf workflow info <name>
 ```
 
-Shows manifest details for an installed pack: name, version, source, CLI version constraints, plugin dependencies (with install status and actionable install commands), included workflows, and the pack's embedded README.
+Shows manifest details for an installed pack: name, version, source, CLI version constraints, every declared dependency with its actual status and requested AWF version constraint, included workflows, and the pack's embedded README. Dependencies declared by a workflow identify that workflow in the report. Pack commands do not install, enable, disable, or update plugins.
 
 ```bash
 awf workflow info speckit
@@ -735,8 +854,10 @@ awf workflow info speckit
 # Source:   myorg/speckit
 # Requires: awf >= 0.6.0
 # Plugins:
-#   awf-plugin-github  [installed]
-#   awf-plugin-db      [not installed] -> run: awf plugin install myorg/awf-plugin-db
+#   github             [satisfied]
+#   db                 [absent] -> run: awf plugin install myorg/awf-plugin-db
+#   claude/helper@market [satisfied] (workflow: review)
+#   nexus                [absent] (workflow: review) -> run: awf plugin install ...
 # Workflows:
 #   specify, review
 ```
@@ -748,7 +869,7 @@ awf workflow update <name>     # Update named pack to latest release
 awf workflow update --all      # Update all installed packs
 ```
 
-Fetches the latest release from the stored source repository, verifies the checksum, and atomically replaces the pack. Updates `state.json` with the new version and `updated_at` timestamp.
+Fetches the latest release from the stored source repository, verifies the checksum, and atomically replaces the pack. Updates `state.json` with the new version and `updated_at` timestamp, then reports only unmet or unverifiable dependency requirements. This report is emitted even when the pack is already at the latest version. With `--all`, warnings identify the affected pack. Pack updates do not change plugin state.
 
 | Flag | Description |
 |------|-------------|
@@ -793,8 +914,15 @@ name: my-workflows
 version: "1.0.0"
 min_cli_version: "0.6.0"    # optional, semver constraint; "v0.6.0" also accepted
 max_cli_version: "1.0.0"    # optional
-plugins:                     # optional, warns if not installed
-  - awf-plugin-database
+plugins:                     # optional legacy dependency list
+  - nexus
+requires:                    # optional dependency requirements
+  plugins:
+    nexus: ">=0.1.0"
+  agent_plugins:
+    claude:
+      - helper@market
+      - review
 workflows:
   - deploy.yaml
   - release.yaml
@@ -806,7 +934,8 @@ workflows:
 | `version` | yes | Pack version |
 | `min_cli_version` | no | Minimum AWF CLI version required; both `0.6.0` and `v0.6.0` are valid |
 | `max_cli_version` | no | Maximum AWF CLI version supported; both bare and `v`-prefixed forms accepted |
-| `plugins` | no | Plugin dependencies (installation warnings only) |
+| `plugins` | no | Legacy AWF plugin dependencies. A `requires.plugins` entry with the same name takes precedence. |
+| `requires` | no | AWF and agent-plugin requirements. `requires.plugins` maps plugin IDs to AWF version constraints; `requires.agent_plugins` maps provider names to plugin names. Pack commands report actual status without changing plugin state. |
 | `workflows` | yes | List of workflow YAML files included in the pack |
 
 ## awf tui
@@ -956,7 +1085,11 @@ awf serve
 awf serve --host 0.0.0.0 --port 8080
 ```
 
-The server shuts down gracefully on SIGINT or SIGTERM.
+On SIGINT or SIGTERM, the server cancels active executions and waits up to 5 seconds for them to record terminal history. Executions that do not finish within the bound are persisted as failed with reason `server shut down before the execution finished`. See [HTTP REST API - Shutdown and history persistence](api.md#shutdown-and-history-persistence).
+
+`awf serve` does not load agent aliases. Use `awf run` or `awf resume` when workflows depend on aliases.
+
+Pack workflows started through the API retain their pack context during execution. Their `call_workflow` states can use bare same-pack names or explicit `<pack>/<workflow>` names, and pack-aware `{{.awf.prompts_dir}}` and `{{.awf.scripts_dir}}` resolution remains active. See [HTTP REST API - Pack context for API runs](api.md#pack-context-for-api-runs).
 
 Swagger UI and auto-generated OpenAPI 3.1 spec available at `/docs`.
 
@@ -1025,6 +1158,8 @@ awf acp-serve [--config <path>]
 | `--config` | Path to ACP server config file |
 
 It reads from stdin and writes to stdout. Terminate with SIGINT/SIGTERM or by closing stdin.
+
+`awf acp-serve` does not load agent aliases.
 
 ```bash
 # Smoke-test: session/new returns available workflows as slash commands

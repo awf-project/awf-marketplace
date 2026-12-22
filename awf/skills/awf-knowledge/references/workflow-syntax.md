@@ -5,6 +5,9 @@
 ```yaml
 name: my-workflow
 version: "1.0.0"
+schema:
+  id: awf.workflow
+  version: "1.2.0"
 description: Workflow description
 
 inputs:
@@ -30,12 +33,54 @@ states:
     status: failure
 ```
 
+`schema.id` and `schema.version` select the workflow grammar. The top-level `version` is the author's workflow revision. See [Workflow schemas and migration](schema.md) before editing a historical or unsupported document.
+
+## Requirements
+
+Declare external dependencies at the workflow level. AWF checks requirements during single-workflow validation, `awf validate --dir`, and `awf run`, immediately after structural validation and before resolving prompt files, skills, or operations.
+
+```yaml
+name: release-check
+version: "1.0.0"
+requires:
+  plugins:
+    nexus: ">=0.1.0"
+  agent_plugins:
+    claude:
+      - egm@egm
+      - security-scanner
+states:
+  initial: ask
+  ask:
+    type: operation
+    operation: nexus.ask
+    inputs:
+      question: "Is the release ready?"
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `requires.plugins` | map of plugin ID to constraint | AWF plugins that must be installed and enabled. Use a semantic-version constraint such as `>=0.1.0`. |
+| `requires.agent_plugins` | map of provider to list of names | Agent-provider plugins required by the workflow. Claude names may be `name@marketplace` or `name`. |
+
+Requirement failures produce one validation error per unmet requirement. An AWF plugin must be both installed and enabled. AWF checks its version when the plugin reports a semantic version; built-ins reporting `dev` pass constraints because they cannot be compared. Agent-plugin versions are not checked.
+
+Use `--skip-plugins` to skip both AWF- and agent-plugin requirement checks while retaining structural and other non-prerequisite validation. If the validation facade has no plugin or agent-plugin lookup, requirements are not checked; this applies to read-only facades and tests.
+
+For Claude agent plugins, AWF reads `plugins/installed_plugins.json` under `CLAUDE_CONFIG_DIR`, or under `~/.claude` when that variable is unset. It counts user installations and project or local installations whose recorded path contains the current directory. A missing registry or an empty plugin map means no plugins are installed. A registry with a missing or null `plugins` object is invalid, so its dependencies are unverifiable rather than absent; do not recommend installation for an unverifiable registry. AWF reports agent plugins from unsupported providers as unchecked rather than treating them as installed.
+
+For installed workflow packs, see [the pack manifest](cli-commands.md#awf-packyaml-manifest). Pack commands inspect the manifest requirements and actual plugin state but do not change plugin state. A pack's `requires` block does not make every workflow in the pack fail validation; declare dependencies on the workflow that uses them.
+
 ## State Types
 
 | Type | Description |
 |------|-------------|
 | `step` | Execute a command |
-| `agent` | Invoke AI agent (Claude, Codex, Gemini, Mistral Vibe, OpenCode, OpenAI-Compatible, GitHub Copilot) |
+| `agent` | Invoke AI agent (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, OpenAI-Compatible, GitHub Copilot) |
 | `terminal` | End with success/failure |
 | `parallel` | Run steps concurrently |
 | `for_each` | Iterate over list |
@@ -65,7 +110,7 @@ my_step:
 | `command` | string | - | Shell command (mutually exclusive with `script_file`). `{{.awf.scripts_dir}}` and `{{.awf.prompts_dir}}` use local-before-global resolution. |
 | `script_file` | string | - | Path to external script file (mutually exclusive with `command`). Supports shebang dispatch. |
 | `dir` | string | cwd | Working directory. `{{.awf.scripts_dir}}` and `{{.awf.prompts_dir}}` use local-before-global resolution. |
-| `timeout` | int/string | 0 | Timeout in seconds (`30`) or Go duration string (`"1m30s"`, `"500ms"`) |
+| `timeout` | int/string | omitted | Optional local deadline: seconds (`30`) or Go duration string (`"1m30s"`, `"500ms"`). `0` explicitly disables the local deadline; parent cancellation still applies. See [Execution timeouts](timeouts.md). |
 | `on_success` | string | - | Next state on success |
 | `on_failure` | string or object | - | Next state on failure — string (named terminal ref) or inline object (see [Inline Error Shorthand](#inline-error-shorthand)) |
 | `continue_on_error` | bool | false | Always follow on_success |
@@ -387,7 +432,7 @@ label_multiple:
 
 ### Notification Operations
 
-AWF includes a built-in notification plugin with a single `notify.send` operation that dispatches to 4 backends.
+AWF supports the legacy `notify.send` provider and the standalone `notifier.*` plugin. Use the plugin when an installed adapter should be selected by plugin configuration or per operation; enable the plugin before validating or running the workflow.
 
 ```yaml
 notify_complete:
@@ -423,9 +468,32 @@ notify_complete:
 | `status` | string | HTTP status or confirmation |
 | `response` | string | Response body |
 
+For `notifier.send`, `notifier.update`, `notifier.react`, and `notifier.upload`, see the [Notifier Reference](notifier.md). It documents defaults, rich payload forwarding, adapter delegation, and compatibility behavior. The facade uses `text` rather than the legacy `message` input.
+
+### Tracker Operations
+
+Use the standalone `tracker` plugin for backend-neutral issue operations. Configure a default backend or set `inputs.backend` per step; the operation-level value wins. Install and enable both Tracker and the selected adapter before validation or execution.
+
+```yaml
+create_issue:
+  type: operation
+  operation: tracker.create_issue
+  inputs:
+    backend: jira
+    project: PLATFORM
+    title: "Investigate missing export"
+    description: "The export completed without creating a file."
+  on_success: done
+  on_failure: error
+```
+
+The six operations are `tracker.create_issue`, `tracker.update_issue`, `tracker.transition`, `tracker.add_comment`, `tracker.get_issue`, and `tracker.search`. See the [Tracker Reference](tracker.md) for required inputs, normalized outputs, adapter rules, and local installation.
+
 ## Call Workflow State
 
 Execute sub-workflows with input/output mapping:
+
+Put `workflow`, `inputs`, `outputs`, and `timeout` directly under the state. Do not nest these options under a `call_workflow:` key; that form fails validation.
 
 ```yaml
 run_tests:
@@ -451,17 +519,61 @@ run_tests:
 
 **Safety:** Circular call detection prevents infinite recursion.
 
+### Child prerequisites and failure handling
+
+Before starting a child workflow, AWF checks the child's top-level `requires` block. No child hook or step runs when a prerequisite is missing. Route the failure through the parent `call_workflow` state's `on_failure`, the same route used for ordinary child execution errors.
+
+```yaml
+# parent.yaml
+name: parent
+states:
+  initial: run_child
+  run_child:
+    type: call_workflow
+    workflow: child
+    on_success: done
+    on_failure: recovered
+  recovered:
+    type: step
+    command: echo "Child unavailable; continuing"
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+```yaml
+# child.yaml
+name: child
+requires:
+  plugins:
+    absent-plugin: ">=0.1.0"
+states:
+  initial: work
+  work:
+    type: step
+    command: echo "This does not run until the prerequisite is available"
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+If the parent does not define `on_failure`, AWF does not enter the child: it reports the missing plugin by name and exits with code `3`.
+
 ### Pack Workflow Resolution
 
-When a workflow runs inside a pack (via `awf run <pack>/<workflow>`), `call_workflow` resolves names differently:
+When a workflow runs inside a pack (via `awf run <pack>/<workflow>` or a call from another pack workflow), `call_workflow` resolves names against the effective pack on that execution:
 
 | Reference form | Resolution |
 |----------------|------------|
-| `call_workflow: helper` | Pack's own `workflows/helper.yaml` (intra-pack) |
-| `call_workflow: speckit/helper` | Installed pack `speckit`, workflow `helper.yaml` (cross-pack) |
-| `call_workflow: my-local-wf` (no slash, not in pack) | Local `.awf/workflows/my-local-wf.yaml` |
+| `workflow: helper` | Pack's own `workflows/helper.yaml` (intra-pack) |
+| `workflow: speckit/helper` | Installed pack `speckit`, workflow `helper.yaml` (cross-pack) |
+| `workflow: my-local-wf` (no slash, not in pack) | Local `.awf/workflows/my-local-wf.yaml` |
 
-Unnamespaced references (`helper`) inside a pack resolve to the pack's own `workflows/` directory first, enabling intra-pack composition. Cross-pack calls require the `<pack>/<workflow>` namespace syntax.
+Unnamespaced references (`helper`) resolve to the current workflow's pack first, enabling intra-pack composition at every nesting level. A child loaded from another pack gets that target pack as its effective context, so a further unqualified call resolves inside the child pack rather than the original caller's pack. An explicit `<pack>/<workflow>` reference always selects that pack. Local workflow fallback remains available when no matching pack workflow exists.
+
+Pack context is scoped to the execution branch. After a child returns, the caller's context is restored; parallel branches do not share or overwrite one another's pack context. Use the same rule for `command`, `dir`, `script_file`, and `prompt_file` values containing `{{.awf.scripts_dir}}` or `{{.awf.prompts_dir}}`: resolve them using the workflow executing that state, including project-local overrides before the embedded pack file.
 
 ```yaml
 # Inside a pack workflow: calls pack's own helper.yaml
@@ -479,6 +591,38 @@ run_external:
   inputs:
     data: "{{.inputs.data}}"
   on_success: done
+```
+
+For example, if `source/parent` calls `utils/helper`, and `helper` calls `leaf` without a prefix, the last call resolves to `utils/leaf`. It must not fall back to `source/leaf` merely because `source/parent` was the top-level entry point.
+
+```yaml
+# source/parent.yaml
+name: parent
+version: "1.0.0"
+states:
+  initial: call_utils
+  call_utils:
+    type: call_workflow
+    workflow: utils/helper
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+```yaml
+# utils/helper.yaml
+name: helper
+version: "1.0.0"
+states:
+  initial: call_leaf
+  call_leaf:
+    type: call_workflow
+    workflow: leaf       # resolves to utils/leaf, not source/leaf
+    on_success: done
+  done:
+    type: terminal
+    status: success
 ```
 
 ### Using Call Workflow in Loops
@@ -545,7 +689,7 @@ outputs:
 
 ## Agent State
 
-Invoke AI agents (Claude, Codex, Gemini, Mistral Vibe, OpenCode, OpenAI-Compatible, GitHub Copilot) with prompt templates.
+Invoke AI agents (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, OpenAI-Compatible, GitHub Copilot) with prompt templates.
 
 ### Basic Agent Step
 
@@ -562,6 +706,21 @@ analyze:
   on_success: review
   on_failure: error
 ```
+
+### Agent Working Directory
+
+Set `dir` to run the provider CLI in a step-specific directory. The value is interpolated like `command`, including `{{.env.*}}` and `{{.awf.*}}` variables, and must resolve to an existing directory.
+
+```yaml
+review:
+  type: agent
+  provider: opencode
+  dir: "{{.states.fetch.Output}}/work"
+  prompt_file: prompts/review.md
+  on_success: done
+```
+
+`dir` applies to single-turn and conversation agent steps. For provider-specific behavior and precedence, see [Agent Steps - Working directory](agent-steps.md#working-directory).
 
 ### Conversation Mode
 
@@ -606,8 +765,9 @@ step2:
 
 | Option | Type | Required | Description |
 |--------|------|----------|-------------|
-| `provider` | string | Yes | `claude`, `codex`, `gemini`, `mistral_vibe`, `opencode`, `openai_compatible`, `github_copilot` |
+| `provider` | string | Yes | `claude`, `codex`, `gemini`, `mistral_vibe`, `opencode`, `pi`, `openai_compatible`, `github_copilot` |
 | `mode` | string | No | `single` (default) or `conversation` for multi-turn |
+| `dir` | string | No | Provider working directory. Interpolated like `command`; the resolved directory must exist. Applies to single-turn and conversation steps. |
 | `prompt` | string | Yes* | Prompt template (supports `{{.inputs.*}}` and `{{.states.*}}` interpolation) |
 | `prompt_file` | string | No* | Path to external prompt template file (mutually exclusive with `prompt`) |
 | `role` | string | No | Role name or path — loads `AGENTS.md` as system prompt (see [Agent Roles Reference](agent-roles.md)) |
@@ -615,8 +775,8 @@ step2:
 | `system_prompt` | string | No | System message; prepended by role content when `role:` is also set |
 | `output_format` | string | No | Post-processing format: `json` (strip fences + validate JSON) or `text` (strip fences only) |
 | `conversation` | object | No | Conversation configuration (required if mode=conversation) |
-| `options` | map | No | Provider options (`model` for all; `mode`/`effort` for `github_copilot`; `temperature`/`max_completion_tokens` for `openai_compatible`) |
-| `timeout` | int/string | No | Timeout in seconds (`120`) or Go duration string (`"2m"`, `"1m30s"`) |
+| `options` | map | No | Provider options; string values support the full interpolation context recursively through nested maps and lists (see [Agent Steps - Option Template Interpolation](agent-steps.md#option-template-interpolation)). OpenCode also supports `fork: true` to branch a resumed session. |
+| `timeout` | int/string | No | Optional local deadline in seconds (`120`) or as a Go duration (`"2m"`, `"1m30s"`). Omission, `0`, and positive values have distinct semantics; see [Execution timeouts](timeouts.md). |
 | `on_success` | string | No | Next state on success |
 | `on_failure` | string or object | No | Next state on failure — string (named terminal ref) or inline object (see [Inline Error Shorthand](#inline-error-shorthand)) |
 
@@ -625,6 +785,9 @@ step2:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `continue_from` | string | - | Step name to resume session from (validated at `awf validate`) |
+| `session` | string | - | Provider session ID to seed; supports input/state interpolation and cannot be combined with `continue_from` |
+
+Use `session` for an externally obtained session ID. Empty values start a new session; provider-specific resume behavior and validation rules are documented in [Conversation Mode - Seed a session](conversation-steps.md#seed-a-session).
 
 > **Breaking change**: `max_turns`, `max_context_tokens`, `strategy`, `stop_condition`, and `inject_context` were removed. YAML parsing rejects them with actionable errors. See [Conversation Mode](conversation-steps.md#breaking-changes-from-automated-loop-model) for migration guidance.
 
@@ -636,6 +799,8 @@ step2:
 | `{{.states.step.Response}}` | object | Parsed JSON response (automatic heuristic) |
 | `{{.states.step.JSON}}` | object | Parsed JSON from `output_format: json` (explicit) |
 | `{{.states.step.Tokens}}` | object | Token usage metadata |
+| `{{.states.step.CostUSD}}` | float | Provider-reported cost in US dollars; zero when unavailable |
+| `{{.states.step.SessionID}}` | string | Provider session ID; empty when the step has no conversation |
 | `{{.states.step.conversation}}` | object | Conversation state (if mode=conversation) |
 
 ### OpenAI-Compatible Provider
