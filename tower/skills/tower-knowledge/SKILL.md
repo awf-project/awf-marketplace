@@ -21,6 +21,11 @@ before assuming navigation, diagnostics, or rename succeeded.
 | Where does the code implement this behavior? | Use `tower_semantic_search` with a short description and a result limit, or `tower_semantic_context_for_task` with a token budget. Follow ranked hits into source. If semantic retrieval is unavailable, search for domain terms with text tools. |
 | What did we learn or decide on this task? | Use `tower_memory_context_for_task` with a focused query and relevant branch or path filters. Request a small page, then call `tower_memory_get` for the selected IDs. |
 
+For local extension development, use `tower extension watch` only when the source,
+artifact, and watch inputs are inside the workspace. It validates a staged artifact
+before activation and requires the workspace policy for automatic daemon restart; see
+[extension watch](references/extension-watch.md).
+
 Before the final reply of a substantive turn, use `tower_memory_remember` when
 writes are available and permitted. Choose the type that fits the outcome.
 
@@ -54,3 +59,4 @@ Read only the reference needed:
 - Live sessions or one-shot probes: [debugging](references/debugging.md).
 - rr replay or last-write evidence: [reverse debugging](references/reverse-debugging.md).
 - Sidecar installation or development: [extensions](references/extensions.md).
+- Local rebuild, staged activation, and daemon safety: [extension watch](references/extension-watch.md).
