@@ -312,39 +312,7 @@ Use the installer when `zpm` is not already on `PATH`. It selects the host platf
 
 ## MCP client configuration
 
-Pass the `serve` subcommand in MCP client configurations. Use an absolute binary path if `zpm` is absent from the client's PATH.
-
-**Claude Code (`~/.claude.json` or project `.mcp.json`):**
-
-```json
-{
-  "mcpServers": {
-    "zpm": {
-      "command": "zpm",
-      "args": ["serve"]
-    }
-  }
-}
-```
-
-**Claude Desktop (`claude_desktop_config.json`):**
-
-```json
-{
-  "mcpServers": {
-    "zpm": {
-      "command": "zpm",
-      "args": ["serve"]
-    }
-  }
-}
-```
-
-**Generic MCP client:**
-
-```sh
-zpm serve
-```
+Configure the client to spawn `zpm serve` over stdio. Supported examples cover Claude Code, Claude Desktop, Cursor, Zed, Gemini CLI, and Codex CLI; see [MCP client configuration](mcp-client-configuration.md) for exact files and schemas. Use an absolute binary path when the client cannot find `zpm` on `PATH`, and set the working directory to the project root when needed.
 
 The process communicates exclusively over stdin/stdout. No TCP port is opened.
 
