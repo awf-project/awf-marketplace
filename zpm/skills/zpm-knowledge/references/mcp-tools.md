@@ -56,7 +56,7 @@ The response lists all registered tools with their input schemas.
 | `explain_why` | no | Reconstruct the proof chain for a fact via `clause/2`; returns a nested proof tree |
 | `get_knowledge_schema` | no | Introspect the knowledge base; returns all user-defined predicates with arity and clause type |
 | `forget_fact` | yes | Retract the first matching fact from the knowledge base; single-retract semantics |
-| `clear_context` | yes | Retract all facts matching a category pattern; always succeeds (ISO `retractall` semantics) |
+| `clear_context` | yes | Retract matching facts in one memory |
 | `update_fact` | yes | Atomic retract+assert; replaces `old_fact` with `new_fact`; returns `ExecutionFailed` if old fact absent |
 | `upsert_fact` | yes | Match by functor+first argument, retract all matches, assert new fact; always succeeds |
 | `assume_fact` | yes | Assert a fact under a named assumption; stores justification metadata for TMS tracking |
@@ -66,19 +66,19 @@ The response lists all registered tools with their input schemas.
 | `retract_assumption` | yes | Retract a single named assumption and propagate removal to all dependent facts |
 | `retract_assumptions` | yes | Bulk-retract all assumptions matching a glob-style pattern and their dependent facts |
 | `save_snapshot` | yes | Create a named point-in-time snapshot of the knowledge base |
-| `restore_snapshot` | yes | Restore from a named snapshot and replay subsequent journal entries |
+| `restore_snapshot` | yes | Replace the selected memory with a named snapshot |
 | `list_snapshots` | no | List all available snapshots with metadata |
 | `get_persistence_status` | no | Query journal size, last snapshot name, and operational mode (durable / degraded) |
 | `create_memory` | yes | Provision a new on-disk memory segment (`.zpm/kb/<name>/`); does not mount |
-| `mount_memory` | yes | Mount a segment into the engine (`rw` or `ro`); persists to `.zpm/mounts.json` |
+| `mount_memory` | yes | Mount a segment (`rw` or `ro`) with its own engine |
 | `unmount_memory` | yes | Flush WAL, unload segment, remove from manifest; cannot unmount `default` |
 | `list_memories` | no | List all mounted segments with scope and mode |
 
-All write tools (`remember_fact`, `forget_fact`, `update_fact`, `upsert_fact`, `assume_fact`, `define_rule`, `clear_context`, `retract_assumption`, `retract_assumptions`) automatically journal mutations through the WAL using two-phase commit: the WAL entry is written and fsynced before the engine mutation executes. The WAL uses JSON Lines format with no per-entry size limits. When the persistence layer fails to initialise, the server runs in degraded mode: writes still execute against the in-memory engine but are not durable. Use `get_persistence_status` to inspect operational mode at runtime.
+Clause mutations are journaled to the target memory's WAL when persistence is active. Use `get_persistence_status` to check durability. See [persistence architecture](architecture.md#adr-0003-knowledge-base-persistence-via-wal-and-snapshots).
 
-## `memory` parameter (existing tools)
+## Memory parameter
 
-All 20 knowledge/reasoning tools (every tool above except `echo` and the four `*_memory` management tools) accept an optional `memory` field in their arguments:
+Pass `memory` to select the target for memory-aware tools.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -86,7 +86,7 @@ All 20 knowledge/reasoning tools (every tool above except `echo` and the four `*
 
 - The named segment must already be mounted (see `mount_memory`). Targeting an unmounted segment returns `ExecutionFailed`.
 - Writes to a `ro`-mounted segment return `ExecutionFailed` with stderr text `memory '<name>' is read-only`.
-- Cross-segment reads use Prolog module qualification directly in the goal: `query_logic` with `goal = "design_decisions:rationale(X, Y)"`.
+- For top-level query selectors, see [cross-memory queries](memory-segments.md#cross-memory-queries).
 
 ```json
 {
@@ -374,7 +374,7 @@ Assert a Prolog rule (`Head :- Body`) into the knowledge base via `assertz/1`. T
 
 ## query_logic
 
-Execute an arbitrary Prolog goal against the in-process engine. Returns all solutions as a JSON array of variable-binding objects. Read-only and idempotent; does not modify the knowledge base.
+Execute a Prolog goal in one memory engine. Returns all solutions as a JSON array of variable-binding objects. Read-only and idempotent; does not modify the knowledge base.
 
 **Annotations**: read-only, idempotent, non-destructive.
 
@@ -395,7 +395,19 @@ Execute an arbitrary Prolog goal against the in-process engine. Returns all solu
 
 - `goal` must be non-null and non-empty.
 - Do not include a trailing `.`.
-- The goal is executed against the current knowledge base state.
+- Select the engine with `memory` or a [top-level segment selector](memory-segments.md#cross-memory-queries).
+
+Route a query to the mounted `design_decisions` segment after running the [segment setup](memory-segments.md#cli-usage). Send the YAML request as JSON over MCP.
+
+```yaml
+jsonrpc: "2.0"
+id: 101
+method: tools/call
+params:
+  name: query_logic
+  arguments:
+    goal: "design_decisions:rationale(X,Y)"
+```
 
 ### Request
 
@@ -939,7 +951,7 @@ Retract the first fact in the knowledge base that unifies with the given pattern
 
 ## clear_context
 
-Retract all facts in the knowledge base that unify with the given category pattern, using `retractall/1`. Always succeeds per ISO Prolog semantics, even when the pattern matches no clauses.
+Retract all facts in the selected writable memory that unify with the category pattern. Identical predicates in other memories are unaffected.
 
 **Annotations**: not read-only, not idempotent, destructive.
 
@@ -952,6 +964,10 @@ Retract all facts in the knowledge base that unify with the given category patte
     "category": {
       "type": "string",
       "description": "A Prolog term pattern for bulk retraction (e.g. \"human(_)\" removes all human/1 facts)"
+    },
+    "memory": {
+      "type": "string",
+      "description": "Target mounted memory segment (default: default)"
     }
   },
   "required": ["category"]
@@ -960,23 +976,22 @@ Retract all facts in the knowledge base that unify with the given category patte
 
 - `category` must be non-null and non-empty.
 - Use wildcard arguments (`_`) to match any term: `human(_)` retracts all `human/1` facts.
-- Never fails — returns success even when no facts match the pattern.
+- A valid request succeeds even with zero matches. An unmounted or read-only target returns a tool error.
 - Use `forget_fact` when single-retract (first-match, deterministic) semantics are required.
 
 ### Request
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 15,
-  "method": "tools/call",
-  "params": {
-    "name": "clear_context",
-    "arguments": {
-      "category": "human(_)"
-    }
-  }
-}
+Send as JSON over MCP after mounting `clear_demo` read-write. See the [CLI setup and isolation check](memory-segments.md#clear-one-segment).
+
+```yaml
+jsonrpc: "2.0"
+id: 15
+method: tools/call
+params:
+  name: clear_context
+  arguments:
+    category: "clear_demo_fact(_)"
+    memory: clear_demo
 ```
 
 ### Response (Success — facts cleared)
@@ -989,7 +1004,7 @@ Retract all facts in the knowledge base that unify with the given category patte
     "content": [
       {
         "type": "text",
-        "text": "Cleared: human(_)"
+        "text": "Cleared: clear_demo_fact(_)"
       }
     ]
   }
@@ -1643,30 +1658,32 @@ Bulk-retract all assumptions whose names match a glob-style pattern and remove a
 
 ## save_snapshot
 
-Create a named point-in-time snapshot of the entire knowledge base. The snapshot becomes the new replay base on the next process startup; subsequent WAL entries are layered on top of it during recovery.
+Create a named point-in-time snapshot of the selected memory. The snapshot becomes the new replay base on the next process startup; subsequent WAL entries are layered on top of it during recovery.
 
 ### Input Schema
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `name` | string | yes | Snapshot identifier (must be unique or will overwrite an existing snapshot of the same name) |
+| `name` | string | yes | Snapshot identifier. Reusing the name overwrites the checkpoint in this memory. |
+| `memory` | string | no | Target mounted segment. Defaults to `default`. |
 
 - `name` must be non-null and non-empty.
-- Returns `ExecutionFailed` when the persistence layer is in degraded mode.
-- Overwrites any existing snapshot with the same name without warning.
+- Use a name other than `knowledge` or `knowledge.pl`. Both names are reserved for the segment base file.
+- Check persistence before relying on the checkpoint.
 
 ### Request
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 24,
-  "method": "tools/call",
-  "params": {
-    "name": "save_snapshot",
-    "arguments": { "name": "before_migration" }
-  }
-}
+Send as JSON over MCP with `feature_auth` mounted and persistence active.
+
+```yaml
+jsonrpc: "2.0"
+id: 24
+method: tools/call
+params:
+  name: save_snapshot
+  arguments:
+    name: auth_checkpoint
+    memory: feature_auth
 ```
 
 ### Response (Success)
@@ -1679,14 +1696,14 @@ Create a named point-in-time snapshot of the entire knowledge base. The snapshot
     "content": [
       {
         "type": "text",
-        "text": "Saved snapshot: before_migration"
+        "text": "Snapshot 'auth_checkpoint' saved successfully."
       }
     ]
   }
 }
 ```
 
-### Response (Error — degraded mode)
+### Response (Error — reserved name in durable mode)
 
 ```json
 {
@@ -1724,31 +1741,32 @@ Create a named point-in-time snapshot of the entire knowledge base. The snapshot
 
 ## restore_snapshot
 
-Restore the knowledge base from a named snapshot and replay any WAL entries written after that snapshot. Destructive: the current knowledge base is wiped before the snapshot is loaded (`resetUserKnowledge` semantics), then WAL entries are replayed on top. This prevents duplicate facts from accumulating.
+Replace the selected memory’s in-memory knowledge with the named snapshot. Explicit restore clears the selected engine before consulting the snapshot. WAL replay is part of startup recovery.
 
 ### Input Schema
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `name` | string | yes | Name of the snapshot to restore |
+| `name` | string | yes | Snapshot identifier. See [reserved names](#save_snapshot). |
+| `memory` | string | no | Target mounted segment. Defaults to `default`. |
 
 - `name` must be non-null and non-empty.
-- Returns `ExecutionFailed` when the named snapshot does not exist.
-- Wipes the in-memory knowledge base before loading the snapshot; non-snapshotted, non-journalled state is lost.
-- WAL replay continues from the snapshot's sequence number, so post-snapshot writes are preserved.
+- Confirm that the snapshot exists before restoring. Loading a missing or invalid file can fail after the engine has been cleared.
+- Reserved names are rejected before the engine is cleared.
 
 ### Request
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 25,
-  "method": "tools/call",
-  "params": {
-    "name": "restore_snapshot",
-    "arguments": { "name": "before_migration" }
-  }
-}
+Send as JSON over MCP after saving the checkpoint above.
+
+```yaml
+jsonrpc: "2.0"
+id: 25
+method: tools/call
+params:
+  name: restore_snapshot
+  arguments:
+    name: auth_checkpoint
+    memory: feature_auth
 ```
 
 ### Response (Success)
@@ -1761,7 +1779,7 @@ Restore the knowledge base from a named snapshot and replay any WAL entries writ
     "content": [
       {
         "type": "text",
-        "text": "Restored snapshot: before_migration"
+        "text": "Snapshot 'auth_checkpoint' restored successfully."
       }
     ]
   }
@@ -1998,7 +2016,7 @@ Provision a new memory segment on disk. Creates `.zpm/kb/<name>/` and writes a `
 
 ## mount_memory
 
-Mount a segment into the running engine, replay its WAL, and persist its presence in `.zpm/mounts.json` so it auto-mounts on subsequent startups.
+Start the segment’s engine, recover its persistence, and persist its presence in `.zpm/mounts.json` so it auto-mounts on subsequent startups.
 
 **Annotations**: not read-only, not idempotent, destructive (mutates manifest).
 
@@ -2060,7 +2078,7 @@ Mount a segment into the running engine, replay its WAL, and persist its presenc
 
 ## unmount_memory
 
-Flush the segment's WAL, unload its Prolog module, and remove it from `.zpm/mounts.json`. Unmounting `default` is rejected.
+Flush the segment's WAL, release its engine, and remove it from `.zpm/mounts.json`. Unmounting `default` is rejected.
 
 **Annotations**: not read-only, not idempotent, destructive.
 

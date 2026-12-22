@@ -45,6 +45,10 @@ Remove a clause matching the given pattern.
 - Semantics: equivalent to Prolog `retract/1` — removes the first clause that unifies with the argument.
 - Not an error if no clause matches; the caller must check via `query` if "was it there?" matters.
 
+### `retractAll(head)`
+
+Retract every match in the selected engine. Pass an unqualified head such as `foo(_)` for a memory segment. `parseHeadFunctorArity` preserves any module on the parsed head so `markDynamic`, `isDynamic`, and `declareDynamic` distinguish module and predicate identity. For explicitly qualified heads the wrapper emits `M:retractall(H)`; segment isolation comes from selecting the correct engine. See [engine ownership](architecture.md#adr-0006-per-segment-engines).
+
 ### `loadFile(path)`
 
 Load a Prolog source file into the knowledge base.

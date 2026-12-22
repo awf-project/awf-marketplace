@@ -27,8 +27,8 @@ Operational distinctions:
 
 - Omit the trailing period in CLI and MCP `fact`, `goal`, and `head`/`body` arguments; tools append it. This convention does not apply to raw Prolog source files or Engine API examples.
 - `remember_fact` asserts; `upsert_fact` matches by functor and first argument. Choose the key deliberately to avoid replacing unrelated knowledge.
-- `forget_fact` retracts one match; `clear_context` retracts all matches. `update_fact` fails without mutation when the old fact is absent.
-- `restore_snapshot` wipes the current knowledge base before reload and journal replay. Inspect the intended snapshot and scope before restoration.
+- Choose `forget_fact` for a single match. Use [scoped bulk retraction](references/memory-segments.md#clear-one-segment) for cleanup. `update_fact` fails without mutation when the old fact is absent.
+- Verify the target memory and checkpoint before [restoring a snapshot](references/mcp-tools.md#restore_snapshot).
 
 Read [MCP tools](references/mcp-tools.md) for exact schemas, error shapes, assumptions, proof explanations, consistency checks, and snapshots.
 
@@ -36,7 +36,7 @@ Read [MCP tools](references/mcp-tools.md) for exact schemas, error shapes, assum
 
 Pass `args: ["serve"]` in the [MCP client configuration](references/cli.md#mcp-client-configuration). Check the client working directory before running `zpm init`. Initialize only when the project needs a new store.
 
-Prolog source belongs in `.zpm/kb/<segment>/*.pl`; WAL files live in `.zpm/data/`; `.zpm/mounts.json` tracks mounts. The old flat `.zpm/kb/*.pl` layout needs migration into segment directories. Preserve existing data when diagnosing format incompatibilities; inspect [architecture](references/architecture.md) before planning recovery.
+Check the [segment directory layout](references/memory-segments.md#directory-layout) before editing Prolog source. Preserve existing data when diagnosing format incompatibilities. Inspect [architecture](references/architecture.md) before planning recovery.
 
 ## Develop ZPM
 

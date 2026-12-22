@@ -81,7 +81,7 @@ steps:
 | `explain-why` | no | Reconstruct proof chain via `clause/2` |
 | `get-knowledge-schema` | no | Introspect all user-defined predicates |
 | `forget-fact` | yes | Retract the first matching fact |
-| `clear-context` | yes | Retract all facts matching a category pattern |
+| `clear-context` | yes | Retract matching facts in one memory. See [scoped bulk retraction](memory-segments.md#clear-one-segment). |
 | `update-fact` | yes | Atomic retract+assert (`old_fact` → `new_fact`) |
 | `upsert-fact` | yes | Replace existing fact by functor+first arg or insert |
 | `assume-fact` | yes | Assert a fact under a named assumption |
@@ -91,7 +91,7 @@ steps:
 | `retract-assumption` | yes | Remove one assumption and cascade to dependent facts |
 | `retract-assumptions` | yes | Bulk-remove assumptions matching a glob pattern |
 | `save-snapshot` | yes | Create a named knowledge-base snapshot |
-| `restore-snapshot` | yes | Restore from a named snapshot |
+| `restore-snapshot` | yes | Restore from a named snapshot. See [segment snapshots](#segment-snapshots). |
 | `list-snapshots` | no | List available snapshots with metadata |
 | `get-persistence-status` | no | Report journal size, last snapshot, and mode |
 | `create-memory` | yes | Provision a new on-disk memory segment; does not mount |
@@ -140,13 +140,25 @@ Creates the following layout in the current working directory:
 - Commit `.zpm/kb/` and `.zpm/mounts.json` to version control so the team shares the same knowledge bases and segment list. `.zpm/data/` is runtime-only and excluded.
 - Exits 1 on permission / filesystem errors.
 
+## Segment snapshots
+
+Run with `feature_auth` mounted read-write in an initialized project. Use a fresh checkpoint name and run the restore only when you intend to replace the segment's current state.
+
+```sh
+zpm save-snapshot --name auth_checkpoint --memory feature_auth
+zpm list-snapshots --memory feature_auth
+zpm restore-snapshot --name auth_checkpoint --memory feature_auth
+```
+
+See [snapshot naming](mcp-tools.md#save_snapshot) and [restore behavior](mcp-tools.md#restore_snapshot).
+
 ## `serve` subcommand
 
 On startup, `zpm serve`:
 
 1. Walks up from the current working directory until it finds a `.zpm/` directory (bounded to the same filesystem device — does not cross mount points).
 2. Reads `.zpm/mounts.json` and mounts every listed segment. On first boot (no manifest), creates the `default` segment, scans `.zpm/kb/` for existing segment subdirectories, and writes them into the manifest.
-3. For each mounted segment, loads `.zpm/kb/<name>/*.pl` into its Prolog module via `engine.loadFile` and initialises `PersistenceManager` with the segment's WAL path (`.zpm/data/<name>.wal`) and snapshot directory (`.zpm/kb/<name>/`).
+3. Loads each mounted segment into its own engine. See [bootstrap and engine ownership](architecture.md#adr-0006-per-segment-engines).
 4. Begins reading MCP JSON-RPC frames on stdin; writes responses on stdout; logs on stderr.
 
 Failure modes:
