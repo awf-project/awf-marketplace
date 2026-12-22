@@ -49,7 +49,9 @@ Rejected alternatives include serialising the full knowledge base on every write
 - **Persistence formats** — the WAL uses JSON Lines and snapshots use Prolog source. Each write is fsynced to disk. There are no size limits per clause or per journal file.
 - Keep manual edits out of the active WAL. Use `save_snapshot` for normal WAL rollover.
 - Serialize `:- dynamic(F/A).` directives before clauses in `src/persistence/snapshot.zig`. Enumerate declared predicates with `Engine.iterateDeclaredDynamic` and preserve the directives when inspecting or editing snapshot source.
+- Publish snapshots transactionally: write a unique staging file, load that closed file in a fresh `Engine`, then rename it into place. On serialization or validation failure, remove only the candidate; preserve the previous checkpoint, active `journal.wal`, and archived journals so startup recovery remains available.
 - Explicit restore calls `PersistenceManager.restoreSnapshot` to clear the selected engine with `resetUserKnowledge` and load the replacement through [`Engine.loadFile`](prolog-engine.md#loadfilepath). Startup recovery calls `PersistenceManager.restore` to load the replay base and apply subsequent WAL entries.
+- Snapshots created by affected older builds may contain malformed dynamic declarations when fact arguments contain `:` or `:-`. Do not delete the memory directory; follow [snapshot recovery](snapshot-recovery.md) and repair only the generated declaration after making a byte-for-byte backup.
 - **Breaking persistence format**: if upgrading from a version that used the previous text-based WAL/snapshot format, delete `.zpm/data/` before starting the server. Old data is not compatible with the JSON Lines format.
 - Clause mutations journal through the target memory's persistence manager. `clear_context` journals its `retractall` entry after the engine call.
 

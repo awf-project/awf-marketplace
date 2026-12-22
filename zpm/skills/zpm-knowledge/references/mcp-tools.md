@@ -1968,7 +1968,7 @@ params:
 
 ## save_snapshot
 
-Create a named point-in-time snapshot of the selected memory. The snapshot becomes the new replay base on the next process startup; subsequent WAL entries are layered on top of it during recovery.
+Create a named point-in-time snapshot of the selected memory. ZPM writes a unique staging file, loads the closed candidate in a fresh Prolog engine, and renames it into place only after validation succeeds. The snapshot then becomes the new replay base on the next process startup; subsequent WAL entries are layered on top of it during recovery.
 
 ### Input Schema
 
@@ -1980,6 +1980,7 @@ Create a named point-in-time snapshot of the selected memory. The snapshot becom
 - `name` must be non-null and non-empty.
 - Use a name other than `knowledge` or `knowledge.pl`. Both names are reserved for the segment base file.
 - Check persistence before relying on the checkpoint.
+- If serialization or fresh-engine validation fails, the candidate is removed and the previous snapshot, active WAL, and archived journals remain in place. Treat `ExecutionFailed` as a failed save, not as permission to delete the memory directory; see [snapshot recovery](snapshot-recovery.md) for older malformed snapshots.
 
 ### Request
 

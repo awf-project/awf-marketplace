@@ -33,6 +33,7 @@ Operational distinctions:
 - Choose `forget_fact` for a single match. Use [scoped bulk retraction](references/memory-segments.md#clear-one-segment) for cleanup. `update_fact` fails without mutation when the old fact is absent.
 - Inspect [active assumptions](references/mcp-tools.md#list_assumptions) before choosing [named retraction](references/mcp-tools.md#retract_assumption) or [glob retraction](references/mcp-tools.md#retract_assumptions).
 - Verify the target memory and checkpoint before [restoring a snapshot](references/mcp-tools.md#restore_snapshot).
+- Snapshot saves are staged and loaded in a fresh engine before publication. If validation fails, the prior snapshot and active WAL remain recoverable; use [snapshot recovery](references/snapshot-recovery.md) for snapshots created by affected older builds.
 
 Read [MCP tools](references/mcp-tools.md) for exact schemas, error shapes, assumptions, proof explanations, consistency checks, and snapshots.
 
@@ -40,7 +41,7 @@ Read [MCP tools](references/mcp-tools.md) for exact schemas, error shapes, assum
 
 Pass `args: ["serve"]` in the [MCP client configuration](references/cli.md#mcp-client-configuration). Check the client working directory. Run [`zpm init`](references/cli.md#init-subcommand) from the project root to set up the store or refresh project MCP guidance.
 
-Check the [segment directory layout](references/memory-segments.md#directory-layout) before editing Prolog source. Preserve existing data when diagnosing format incompatibilities. Use [WAL recovery](references/architecture.md#wal-locking-and-recovery) for startup warnings or suspected journal damage.
+Check the [segment directory layout](references/memory-segments.md#directory-layout) before editing Prolog source. Preserve existing data when diagnosing format incompatibilities. Use [snapshot recovery](references/snapshot-recovery.md) for malformed snapshots and [WAL recovery](references/architecture.md#wal-locking-and-recovery) for startup warnings or suspected journal damage.
 
 ## Develop ZPM
 
