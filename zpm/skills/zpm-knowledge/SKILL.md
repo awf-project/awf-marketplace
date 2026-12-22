@@ -7,7 +7,7 @@ description: Use ZPM to query Trealla Prolog, manage facts, rules, snapshots and
 
 - For shell scripts or CI, use the [CLI](references/cli.md). Check the installed version and tool help before migrating scripts.
 - For a fresh workstation or CI runner, install the platform-native release with the POSIX installer; it detects OS/architecture, verifies SHA256, and places `zpm` in `~/.local/bin`. See [binary installation](references/install.md).
-- For MCP, use the installed tool names and schemas. Names below omit client-specific prefixes.
+- For MCP, configure the client to spawn `zpm serve` over stdio, then use the installed tool names and schemas. See [MCP client configuration](references/mcp-client-configuration.md). Names below omit client-specific prefixes.
 
 ## Query or persist knowledge
 
@@ -41,7 +41,7 @@ Read [MCP tools](references/mcp-tools.md) for exact schemas, error shapes, assum
 
 ## Set up or diagnose the server
 
-Pass `args: ["serve"]` in the [MCP client configuration](references/cli.md#mcp-client-configuration). Check the client working directory. Run [`zpm init`](references/cli.md#init-subcommand) from the project root to set up the store or refresh project MCP guidance.
+Pass `args: ["serve"]` in the [MCP client configuration](references/mcp-client-configuration.md). Check the client working directory. Run [`zpm init`](references/cli.md#init-subcommand) from the project root to set up the store or refresh project MCP guidance.
 
 Use [`check_kb_initialized`](references/initialization-diagnostic.md) before `zpm init` when the project may already contain source or workflow artifacts. It distinguishes an empty greenfield directory from an empty brownfield project without reading file contents.
 
@@ -49,7 +49,7 @@ Check the [segment directory layout](references/memory-segments.md#directory-lay
 
 ## Develop ZPM
 
-- Build/link/submodule failures: [build](references/build.md). Requires Zig, a C compiler, and make; initialize the Trealla git submodule before building.
+- Build/link/submodule failures: [build](references/build.md). Requires Zig, a C compiler, and make; initialize the Trealla git submodule before building. Use `make release` for an optimized binary or `make install` to place it in `~/.local/bin`.
 - Release builds publish separate Linux and macOS binaries for x86_64 and arm64. Keep platform detection, release asset names, and checksum verification aligned with [binary installation](references/install.md).
 - Prolog operations or ownership: [Engine API](references/prolog-engine.md). Tool handlers use `Engine`; direct FFI calls belong inside the engine implementation.
 - Persistence, project discovery, or layer changes: [architecture](references/architecture.md).
