@@ -8,7 +8,7 @@ Read upstream `AGENTS.md` before editing the source checkout. `CLAUDE.md` import
 
 | Tool | Source | Notes |
 |------|--------|-------|
-| Zig | minimum specified in the upstream README | use the toolchain selected by upstream CI |
+| Zig | `0.17.1` | required; use the same toolchain in local builds and CI |
 | C compiler (cc) | system package | required to compile the Trealla submodule |
 | GNU make | system package | drives the end-to-end build |
 
@@ -80,7 +80,8 @@ Reuse `tool_validation` (`src/tools/validation.zig`) for TMS atom and glob check
 `.github/workflows/ci.yaml` jobs (lint, test, build) each:
 
 1. Run `git submodule update --init`
-2. Install the Zig toolchain
+2. Install Zig `0.17.1`
+3. Run the configured lint target before tests and builds
 
 No Rust installation step is required. Zig-side lint and test steps cover the full codebase.
 

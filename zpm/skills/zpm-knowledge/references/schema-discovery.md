@@ -16,6 +16,12 @@ Discover the tool schema before calling it, then select the segment:
 ```yaml
 method: tools/call
 params:
+  _meta:
+    io.modelcontextprotocol/protocolVersion: "2026-07-28"
+    io.modelcontextprotocol/clientInfo:
+      name: example
+      version: "1.0"
+    io.modelcontextprotocol/clientCapabilities: {}
   name: get_knowledge_schema
   arguments:
     memory: reference_corpus
@@ -26,6 +32,12 @@ Omit `memory` to inspect `default`:
 ```yaml
 method: tools/call
 params:
+  _meta:
+    io.modelcontextprotocol/protocolVersion: "2026-07-28"
+    io.modelcontextprotocol/clientInfo:
+      name: example
+      version: "1.0"
+    io.modelcontextprotocol/clientCapabilities: {}
   name: get_knowledge_schema
   arguments: {}
 ```

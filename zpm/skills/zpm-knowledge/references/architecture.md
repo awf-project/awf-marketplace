@@ -21,6 +21,7 @@ ZPM pairs a Zig MCP server with a Trealla Prolog logic engine linked in-process 
 - Process lifetime equals client session lifetime. Engine state (asserted facts) does not survive a restart unless the client re-loads it.
 - Multi-tenant usage requires one server process per client. Do not add shared in-process state.
 - Logs must go to `stderr` only. Anything on `stdout` is MCP protocol framing and will corrupt the channel.
+- The client discovers capabilities with `server/discover`; attach the selected protocol version and client metadata to every subsequent request. No initialization notification is required.
 
 ## ADR 0004: Trealla Prolog via C FFI (supersedes ADR 0002)
 
