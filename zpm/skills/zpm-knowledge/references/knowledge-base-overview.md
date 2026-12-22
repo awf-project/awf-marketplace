@@ -1,6 +1,6 @@
 # Knowledge Base Overview
 
-Use `get_kb_overview` as the first read-only diagnostic or agent-bootstrap call. It combines predicate discovery, active TMS assumptions, snapshot metadata, persistence health and mounted segments in one response.
+Use `get_kb_overview` as the first read-only diagnostic or agent-bootstrap call. It combines default-memory predicate discovery, active TMS assumptions, snapshot metadata, persistence health and mounted segments in one response.
 
 ## CLI usage
 
@@ -35,7 +35,7 @@ The tool returns JSON inside `result.content[0].text`:
     "arity": 2,
     "kind": "fact",
     "count": 2,
-    "samples": ["task_status(f017, done)"]
+    "samples": ["task_status(f017, done)", "task_status(f018, blocked)"]
   }],
   "assumptions": {"count": 1, "names": ["planned"]},
   "snapshots": {"count": 1, "latest": "before_deploy", "latest_at": "2026-05-17T10:42:11Z"},
@@ -45,14 +45,16 @@ The tool returns JSON inside `result.content[0].text`:
 }
 ```
 
-- `predicates[].kind` is `fact`, `rule`, or `both`; `samples` contains rendered facts and `Head :- Body` rules.
+- `predicates` includes user-defined static clauses loaded from the default segment's `knowledge.pl` and runtime assertions in that same engine. It does not inspect other mounted segments.
+- `predicates[].kind` is `fact`, `rule`, or `both`; `count` includes static and runtime clauses; `samples` contains rendered facts and `Head :- Body` rules.
+- Built-in and internal predicates are omitted. Predicate names are escaped during introspection, so quoted or punctuation-containing names cannot execute embedded Prolog.
 - `assumptions.names` is sorted and deduplicated. It reports names, not the facts supported by each assumption.
 - `snapshots.latest_at` is the latest snapshot file's ISO-8601 UTC modification time.
 - `persistence.healthy` is false when persistence is degraded, disabled or unavailable; `wal_pending` is a best-effort scan.
 - `mounts.available` is false when the memory registry is not initialized; in that case `count` is `0` and `items` is empty.
 - `truncated` is true when the 64 KiB output budget caused sample reduction.
 
-Built-in and internal predicates are omitted. The overview always reflects the active engine; use `get-knowledge-schema --memory <name>` or the MCP `memory` parameter on schema discovery for a named segment.
+The overview always reflects the active default engine. Use [schema discovery](schema-discovery.md) with `--memory <name>` or the MCP `memory` parameter for a named segment, including a read-only mount. If introspection fails, the tool returns an execution error; it does not report an empty `predicates` array.
 
 ## Diagnostic workflows
 
@@ -85,7 +87,7 @@ zpm get-kb-overview --sample-size 0 |
   jq '{predicates: [.predicates[].functor], assumptions: .assumptions.names, persistence_healthy: .persistence.healthy}'
 ```
 
-Use `query-logic` to inspect facts or evaluate rules. Use `get-knowledge-schema` when you need a segment-specific schema rather than a whole active-engine snapshot.
+Use `query-logic` to inspect facts or evaluate rules. Use [schema discovery](schema-discovery.md) when you need a segment-specific schema rather than a whole active-engine snapshot.
 
 ## Output budget
 

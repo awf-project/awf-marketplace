@@ -806,7 +806,7 @@ Returns an empty `proof` array when the fact cannot be proven (no matching claus
 
 ## get_knowledge_schema
 
-Introspects the selected memory by querying `current_predicate/1`. For each predicate, counts fact and rule clauses via `clause/2` to determine whether the predicate is defined by facts only, rules only, or both. Built-ins and predicates with unsafe atom names are filtered from results.
+Introspects the selected memory. Discover all user-defined predicates from static clauses loaded from that segment's `knowledge.pl` and runtime assertions, then count fact and rule clauses to determine whether each predicate is defined by facts only, rules only, or both. Built-ins and internal predicates are filtered. Predicate names are escaped before introspection so quoted or punctuation-containing atoms are inspected as data, never executed as embedded Prolog.
 
 ### Input Schema
 
@@ -825,7 +825,7 @@ Introspects the selected memory by querying `current_predicate/1`. For each pred
 
 ### Request
 
-Find `get_knowledge_schema` in [tool discovery](#tool-discovery) before sending this request as JSON over MCP. Mount and populate `feature_auth` in the server’s project. Use the setup commands from the [CLI recipe](cli.md#discover-a-segments-schema). Pass `{}` as arguments to inspect `default`. An unmounted selector reports `Prolog engine is not initialized`.
+Find `get_knowledge_schema` in [tool discovery](#tool-discovery) before sending this request as JSON over MCP. Mount and populate `feature_auth` in the server’s project. Use the setup commands from the [schema discovery guide](schema-discovery.md). Pass `{}` as arguments to inspect `default`; pass `memory` to inspect another mounted segment, including a `ro` mount. An unmounted selector or failed introspection returns an execution error.
 
 ```yaml
 jsonrpc: "2.0"
@@ -847,7 +847,7 @@ params:
     "content": [
       {
         "type": "text",
-        "text": "{\"predicates\":[{\"name\":\"auth_owner\",\"arity\":2,\"type\":\"fact\",\"count\":1}],\"total\":1}"
+        "text": "{\"predicates\":[{\"name\":\"auth_owner\",\"arity\":2,\"type\":\"fact\",\"count\":2}],\"total\":1}"
       }
     ]
   }
@@ -871,7 +871,7 @@ params:
 }
 ```
 
-### Response (Error — engine unavailable)
+### Response (Error — introspection failed)
 
 ```json
 {
@@ -881,7 +881,7 @@ params:
     "content": [
       {
         "type": "text",
-        "text": "EngineUnavailable",
+        "text": "ExecutionFailed: Prolog engine is not initialized",
         "isError": true
       }
     ]
@@ -957,7 +957,7 @@ Use the result before refactoring: update every returned rule and direct fact, i
 
 ## get_kb_overview
 
-Return one read-only JSON snapshot of the active knowledge base. It combines predicate discovery, active assumptions, snapshot metadata, persistence health and mounted segments, replacing several bootstrap calls with one round-trip. The tool has no `memory` selector; namespace-scoped filtering is not supported.
+Return one read-only JSON snapshot of the default memory. It combines predicate discovery, active assumptions, snapshot metadata, persistence health and mounted segments, replacing several bootstrap calls with one round-trip. Predicate discovery includes static clauses loaded from `knowledge.pl` and runtime assertions in `default`; it does not inspect other mounted segments. The tool has no `memory` selector.
 
 **Annotations**: read-only, idempotent, non-destructive.
 
@@ -1035,11 +1035,11 @@ result:
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `predicates` | array | User-defined predicates; built-ins and system predicates are excluded. |
+| `predicates` | array | User-defined predicates from the default memory's static clauses and runtime assertions; built-ins and system predicates are excluded. |
 | `predicates[].functor` | string | Predicate name. |
 | `predicates[].arity` | integer | Number of arguments. |
 | `predicates[].kind` | string | `fact`, `rule`, or `both`. |
-| `predicates[].count` | integer | Total fact and rule clauses. |
+| `predicates[].count` | integer | Total static and runtime fact/rule clauses. |
 | `predicates[].samples` | array of string | Up to `sample_size` rendered clauses; facts are `Head`, rules are `Head :- Body`. |
 | `assumptions.count` | integer | Number of active TMS assumptions. |
 | `assumptions.names` | array of string | Sorted, deduplicated assumption names. |
@@ -1055,7 +1055,7 @@ result:
 
 ### Errors and limits
 
-- If the Prolog engine is unavailable, return an error result with text `Prolog engine is not initialized`.
+- If engine or predicate introspection fails, return an execution error with the failure detail. Do not return an empty predicate list for a failed inspection.
 - Keep `sample_size` at `0` for large knowledge bases or agent bootstrapping. The total output budget is 64 KiB; the handler reduces sample depth until the response fits.
 - Treat `persistence.healthy: false` as degraded, disabled or unavailable persistence. Use `get_persistence_status` when the standalone persistence contract is needed.
 
