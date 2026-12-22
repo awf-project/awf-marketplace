@@ -54,6 +54,7 @@ Makefile                # top-level targets
 | `upgrade-test` | `tests/functional_upgrade_test.sh` | run end-to-end self-upgrade tests against a local release server |
 | `functional-test-engine` | `tests/functional_prolog_engine_test.sh` | run engine scenarios end-to-end |
 | `functional-test` | MCP, upgrade and CLI test scripts | exercise MCP and CLI tools, JSON output, diagnostics and exit codes |
+| `quality` | lint, unit tests and functional tests | run the consolidated contributor verification suite |
 
 The Trealla submodule is compiled as part of `zig build` via the C build step in `build.zig`. No separate make target is needed to build the C library.
 
@@ -84,6 +85,25 @@ Reuse `tool_validation` (`src/tools/validation.zig`) for TMS atom and glob check
 3. Run the configured lint target before tests and builds
 
 No Rust installation step is required. Zig-side lint and test steps cover the full codebase.
+
+## Contributor verification
+
+Run the aggregate target from the source checkout before opening or updating a pull request:
+
+```sh
+set -euo pipefail
+git submodule update --init
+make quality
+```
+
+`make quality` is the canonical local check. Use the individual targets from the table when isolating a failure. A CI job can invoke the same target after checkout and toolchain setup:
+
+```yaml
+steps:
+  - name: Verify ZPM
+    shell: bash
+    run: make quality
+```
 
 The upstream `.awf/workflows/release.yaml` workflow bumps the version in `build.zig.zon`, commits the change, and pushes an annotated tag. The tag triggers a matrix release build for Linux x86_64, Linux arm64, macOS x86_64, and macOS arm64. The workflow stages one binary and a `SHA256SUMS` file per release; release jobs consume those artifacts instead of rebuilding.
 

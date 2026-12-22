@@ -50,10 +50,11 @@ Check the [segment directory layout](references/memory-segments.md#directory-lay
 
 ## Develop ZPM
 
-- Build/link/submodule failures: [build](references/build.md). Use the upstream Zig toolchain, a C compiler, and make; initialize the Trealla git submodule before building. Use `make release` for an optimized binary or `make install` to place it in `~/.local/bin`.
+- Build/link/submodule failures or contributor verification: [build](references/build.md). Use the upstream Zig toolchain, a C compiler, and make; initialize the Trealla git submodule before building. Run `make quality` before submitting changes; use `make release` for an optimized binary or `make install` to place it in `~/.local/bin`.
 - Release builds publish separate Linux and macOS binaries for x86_64 and arm64. Keep platform detection, release asset names, and checksum verification aligned with [binary installation](references/install.md).
 - Prolog operations or ownership: [Engine API](references/prolog-engine.md). Tool handlers use `Engine`; direct FFI calls belong inside the engine implementation.
 - Persistence, project discovery, or layer changes: [architecture](references/architecture.md).
 - CLI registration or parsing: [zig-cli architecture](references/architecture.md#zig-cli-command-registration).
+- Contribution setup, pull requests, or documentation handoffs: [contributor workflow](references/contributor-workflow.md). Keep product guides and ADRs in the shared AWF documentation portal.
 
 Run checks in the ZPM source checkout, not in a project that merely consumes the plugin: `make test` for Zig tests, `make functional-test-engine` for engine integration, and `make functional-test` for CLI/MCP integration. Reuse `tests/fixtures/family.pl` for existing family-engine scenarios. Keep C ABI errors mapped to Zig errors rather than unwinding across the boundary.
