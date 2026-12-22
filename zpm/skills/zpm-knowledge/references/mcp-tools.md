@@ -56,6 +56,7 @@ The response lists all registered tools with their input schemas. To refresh the
 | `explain_why` | no | Reconstruct the proof chain for a fact via `clause/2`; returns a nested proof tree |
 | `get_knowledge_schema` | no | Introspect the selected memory; returns all user-defined predicates with arity and clause type |
 | `find_predicate_references` | no | Locate rule-body, direct-fact, TMS-assumption, and optional cross-memory references to a predicate |
+| `rename_predicate` | yes | Atomically rename a functor across facts, rules, TMS justifications, and optionally cross-memory references |
 | `forget_fact` | yes | Retract the first matching fact from the knowledge base; single-retract semantics |
 | `clear_context` | yes | Retract matching facts in one memory |
 | `update_fact` | yes | Atomic retract+assert; replaces `old_fact` with `new_fact`; returns `ExecutionFailed` if old fact absent |
@@ -96,6 +97,7 @@ In [`tools/list`](#tool-discovery), check `inputSchema.properties.memory.type ==
 | `get_justification` | `assumption` |
 | `save_snapshot`, `restore_snapshot` | `name` |
 | `verify_consistency`, `list_assumptions`, `get_knowledge_schema`, `find_predicate_references`, `list_snapshots` | None |
+| `rename_predicate` | `old_functor`, `new_functor` |
 
 Clause and assumption mutations also advertise optional `memory`, with tool-specific descriptions. `get_kb_overview`, `echo`, and `get_persistence_status` have no selector.
 
@@ -1058,6 +1060,104 @@ result:
 - Treat `persistence.healthy: false` as degraded, disabled or unavailable persistence. Use `get_persistence_status` when the standalone persistence contract is needed.
 
 See the [knowledge-base overview guide](knowledge-base-overview.md) for diagnostic workflows and CLI examples. Use [`get_knowledge_schema`](#get_knowledge_schema) when you need only a segment-specific predicate inventory, and `query_logic` when you need matching facts or rule results.
+
+## rename_predicate
+
+Atomically rename a Prolog functor across matching facts, rule bodies, and TMS justifications. Set `dry_run` to preview the same impact report without mutation. Qualified cross-memory references are always inspected; set `propagate_cross_memory_refs` to rewrite them in writable mounted segments.
+
+**Annotations**: write, not idempotent, destructive.
+
+### Input schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "old_functor": {"type": "string", "description": "Current valid Prolog atom"},
+    "new_functor": {"type": "string", "description": "New valid Prolog atom; must not already exist with the same arity"},
+    "arity": {"type": "integer", "description": "Exact arity; required when the old functor has multiple arities"},
+    "memory": {"type": "string", "description": "Writable target segment; defaults to default"},
+    "dry_run": {"type": "boolean", "description": "Report impact without mutation; defaults to false"},
+    "propagate_cross_memory_refs": {"type": "boolean", "description": "Rewrite qualified refs in writable mounted segments; defaults to false"}
+  },
+  "required": ["old_functor", "new_functor"]
+}
+```
+
+### Request
+
+```yaml
+jsonrpc: "2.0"
+id: 20
+method: tools/call
+params:
+  name: rename_predicate
+  arguments:
+    old_functor: task_status
+    new_functor: feature_status
+    arity: 2
+    memory: default
+    dry_run: true
+    propagate_cross_memory_refs: false
+```
+
+### Success response
+
+The JSON in `result.content[0].text` has this shape for both dry runs and committed renames:
+
+```json
+{
+  "renamed_facts": 2,
+  "rewritten_rule_bodies": 1,
+  "affected_rule_ids": ["active_work(X)"],
+  "cross_memory_impact": {
+    "rewritten": [],
+    "warnings": [],
+    "skipped_readonly": []
+  },
+  "is_error": false
+}
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `renamed_facts` | integer | Matching facts renamed in the target memory |
+| `rewritten_rule_bodies` | integer | Rules whose bodies referenced the old functor |
+| `affected_rule_ids` | array | Rewritten rule heads as strings; textual body diffs are not returned |
+| `cross_memory_impact.rewritten` | array | Segments changed when propagation is enabled; entries contain `memory` and `rules_updated` |
+| `cross_memory_impact.warnings` | array | Writable segments left unchanged when propagation is disabled; entries contain `memory`, `refs`, and reason `propagate_cross_memory_refs=false` |
+| `cross_memory_impact.skipped_readonly` | array | Read-only segments left unchanged; entries contain `memory`, `refs`, and reason `read-only` |
+| `is_error` | boolean | `false` on success |
+
+### Cross-memory example
+
+```json
+{
+  "renamed_facts": 5,
+  "rewritten_rule_bodies": 3,
+  "affected_rule_ids": ["process_work(X)"],
+  "cross_memory_impact": {
+    "rewritten": [{"memory": "audit", "rules_updated": 1}],
+    "warnings": [],
+    "skipped_readonly": [{"memory": "archive", "refs": 3, "reason": "read-only"}]
+  },
+  "is_error": false
+}
+```
+
+### Errors
+
+The tool returns an error result with `isError: true` before mutation for invalid arguments, self-renames, protected ISO operators, name collisions, ambiguous arity, an unmounted segment, or a read-only target. Typical messages identify the relevant functor, arity, or memory, for example:
+
+```text
+Ambiguous arity for task_status; detected arities: 1, 2. Specify arity parameter.
+Cannot rename: feature_status/2 already exists in memory 'default'
+Cannot rename in read-only memory: archive
+Cannot rename ISO operator: is/2
+InvalidArguments
+```
+
+An old functor with no matching clauses is a successful zero-count no-op. A committed rename is all-or-nothing; failed writes or WAL flushes leave affected memories unchanged. See [rename predicate guide](rename-predicate.md) for CLI workflows and guardrail examples.
 
 ## forget_fact
 

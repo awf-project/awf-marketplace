@@ -17,6 +17,8 @@ description: Use ZPM to query Trealla Prolog, manage facts, rules, snapshots and
 
 Before renaming or changing a predicate, run `find_predicate_references` with its `functor` and, when known, `arity`. Use `memory: "__all__"` to inspect every mounted segment and review `rules`, `direct_facts_count`, `facts_referenced_in_assumptions`, and `cross_memory_refs`. See [predicate reference search](references/mcp-tools.md#find_predicate_references).
 
+For a functor rename, use `rename_predicate` after reviewing references. Preview with `dry_run: true`; it reports fact/rule counts and cross-memory impact without mutation. Specify `arity` when the old functor has multiple arities. The operation rejects self-renames, collisions, protected ISO operators, and read-only target memories. Set `propagate_cross_memory_refs: true` only when qualified references in other writable segments should be rewritten; read-only segments are reported as skipped. See [rename predicate](references/rename-predicate.md) and [the MCP contract](references/mcp-tools.md#rename_predicate).
+
 Reuse the segment chosen by the user or coordinating agent. Share its name with
 delegated agents and use task identifiers to distinguish phases and findings.
 If the segment is unmounted, check `.zpm/kb/<segment>/` and mount it before use.
