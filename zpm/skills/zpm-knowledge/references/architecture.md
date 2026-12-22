@@ -1,11 +1,12 @@
 # Architecture
 
-ZPM pairs a Zig MCP server with a Trealla Prolog logic engine linked in-process through a C FFI git submodule. Three architectural decisions shape everything else and are recorded as ADRs:
+ZPM pairs a Zig MCP server with a Trealla Prolog logic engine linked in-process through a C FFI git submodule. See these upstream ADRs:
 
 - `docs/ADR/0001-mcp-server-with-stdio-transport.md`
 - `docs/ADR/0002-scryer-prolog-via-rust-ffi-staticlib.md` (superseded by ADR 0004)
 - `docs/ADR/0003-knowledge-base-persistence-via-wal-and-snapshots.md`
 - `docs/ADR/0004-trealla-prolog-via-c-ffi-replacing-scryer.md`
+- `docs/ADR/0005-zig-cli-full-reclaim.md`
 
 `docs/ADR/README.md` is the authoritative index. The upstream ADR text is the source of truth; this page summarizes the load-bearing conclusions for skill consumers.
 
@@ -72,6 +73,12 @@ The engine hosts one or more **named segments**, each implemented as a Prolog mo
 - **Read-only enforcement.** When a write tool targets a `ro`-mounted segment, the registry returns an error before the engine mutation runs. The WAL is not touched.
 - **Cross-segment queries.** `Engine.query` accepts Prolog module qualification (`Module:Goal`) so a single goal can reference clauses from any mounted segment. Module names must match mounted segments; unknown modules produce a Prolog existence error captured as `ExecutionFailed`.
 - **`default` is always mounted.** It is created on first boot, cannot be unmounted, and is the implicit target for tools that omit `memory`.
+
+## zig-cli command registration
+
+- Define CLI tool arguments once in the tool's `ParamSpec` entries in `src/cli/registry.zig`. `ToolCommand(def)` generates typed options and declared positional arguments, maps parsed values to MCP field names, and invokes the shared handler.
+- Register built-in commands in `src/cli/app.zig`. Define upgrade options as typed slots in `src/cli/upgrade.zig`. The app runner handles argv parsing and help.
+- Verify argument validation, help, version output and tool dispatch with `tests/functional_cli_test.sh` via `make functional-test`. See the [CLI reference](cli.md) for the public contract.
 
 ## Layer responsibilities
 
