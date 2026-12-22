@@ -6,6 +6,7 @@ description: Use ZPM to query Trealla Prolog, manage facts, rules, snapshots and
 # ZPM
 
 - For shell scripts or CI, use the [CLI](references/cli.md). Check the installed version and tool help before migrating scripts.
+- For a fresh workstation or CI runner, install the platform-native release with the POSIX installer; it detects OS/architecture, verifies SHA256, and places `zpm` in `~/.local/bin`. See [binary installation](references/install.md).
 - For MCP, use the installed tool names and schemas. Names below omit client-specific prefixes.
 
 ## Query or persist knowledge
@@ -49,6 +50,7 @@ Check the [segment directory layout](references/memory-segments.md#directory-lay
 ## Develop ZPM
 
 - Build/link/submodule failures: [build](references/build.md). Requires Zig, a C compiler, and make; initialize the Trealla git submodule before building.
+- Release builds publish separate Linux and macOS binaries for x86_64 and arm64. Keep platform detection, release asset names, and checksum verification aligned with [binary installation](references/install.md).
 - Prolog operations or ownership: [Engine API](references/prolog-engine.md). Tool handlers use `Engine`; direct FFI calls belong inside the engine implementation.
 - Persistence, project discovery, or layer changes: [architecture](references/architecture.md).
 - CLI registration or parsing: [zig-cli architecture](references/architecture.md#zig-cli-command-registration).

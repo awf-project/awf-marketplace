@@ -65,7 +65,9 @@ Reuse `tool_validation` (`src/tools/validation.zig`) for TMS atom and glob check
 
 No Rust installation step is required. Zig-side lint and test steps cover the full codebase.
 
-The upstream `.awf/workflows/release.yaml` workflow bumps the version in `build.zig.zon`, commits the change, and pushes an annotated tag. The tag triggers the GitHub release build.
+The upstream `.awf/workflows/release.yaml` workflow bumps the version in `build.zig.zon`, commits the change, and pushes an annotated tag. The tag triggers a matrix release build for Linux x86_64, Linux arm64, macOS x86_64, and macOS arm64. The workflow stages one binary and a `SHA256SUMS` file per release; release jobs consume those artifacts instead of rebuilding.
+
+When changing `build.zig`, keep the FFI `objcopy` patch and `gcc_s` linkage conditional on Linux. The macOS targets must link without either Linux-only step. See [binary installation](install.md) for the asset contract consumed by the installer.
 
 ## Troubleshooting
 
