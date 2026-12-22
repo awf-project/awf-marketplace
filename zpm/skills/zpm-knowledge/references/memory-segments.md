@@ -95,6 +95,8 @@ zpm memory unmount --name design_decisions
 
 Each query runs in one engine. Fetch from each memory separately and combine results in the caller when a rule body or conjunction needs facts from multiple memories. Rename propagation and all-memory reference search iterate the mounted engines.
 
+Use `find_predicate_references` with `memory: "__all__"` (or `--memory __all__`) to inspect predicate usage across mounted engines. Its `cross_memory_refs` entries identify the owning segment and module qualifier.
+
 ## Clear one segment
 
 Run in a fresh project initialized with `zpm init`.

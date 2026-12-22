@@ -55,6 +55,7 @@ The response lists all registered tools with their input schemas. To refresh the
 | `verify_consistency` | no | Query all `integrity_violation/N` predicates; returns constraint breaches as JSON |
 | `explain_why` | no | Reconstruct the proof chain for a fact via `clause/2`; returns a nested proof tree |
 | `get_knowledge_schema` | no | Introspect the selected memory; returns all user-defined predicates with arity and clause type |
+| `find_predicate_references` | no | Locate rule-body, direct-fact, TMS-assumption, and optional cross-memory references to a predicate |
 | `forget_fact` | yes | Retract the first matching fact from the knowledge base; single-retract semantics |
 | `clear_context` | yes | Retract matching facts in one memory |
 | `update_fact` | yes | Atomic retract+assert; replaces `old_fact` with `new_fact`; returns `ExecutionFailed` if old fact absent |
@@ -94,7 +95,7 @@ In [`tools/list`](#tool-discovery), check `inputSchema.properties.memory.type ==
 | `trace_dependency` | `start_node` |
 | `get_justification` | `assumption` |
 | `save_snapshot`, `restore_snapshot` | `name` |
-| `verify_consistency`, `list_assumptions`, `get_knowledge_schema`, `list_snapshots` | None |
+| `verify_consistency`, `list_assumptions`, `get_knowledge_schema`, `find_predicate_references`, `list_snapshots` | None |
 
 Clause and assumption mutations also advertise optional `memory`, with tool-specific descriptions. `get_kb_overview`, `echo`, and `get_persistence_status` have no selector.
 
@@ -885,6 +886,72 @@ params:
   }
 }
 ```
+
+## find_predicate_references
+
+Locate every usage of a predicate in the selected memory: rule bodies, direct facts, and TMS assumption justifications. Set `memory` to `__all__` to aggregate all mounted segments. Cross-memory references are included by default; set `include_cross_memory_refs` to `false` to omit module-qualified calls.
+
+### Input schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "functor": {"type": "string", "description": "Predicate functor name"},
+    "arity": {"type": "integer", "description": "Exact arity; omit to match every arity"},
+    "memory": {"type": "string", "description": "Target segment, defaulting to default; use __all__ for every mounted segment"},
+    "include_cross_memory_refs": {"type": "boolean", "description": "Include module-qualified references; defaults to true"}
+  },
+  "required": ["functor"]
+}
+```
+
+### Request
+
+```yaml
+jsonrpc: "2.0"
+id: 15
+method: tools/call
+params:
+  name: find_predicate_references
+  arguments:
+    functor: task_status
+    arity: 2
+    memory: __all__
+    include_cross_memory_refs: true
+```
+
+### Response (found or not found)
+
+The embedded `result.content[0].text` value is JSON. A missing predicate is a successful empty result, not an error.
+
+```json
+{
+  "target": "task_status/2",
+  "memory": "__all__",
+  "rules": [
+    {"head": "active_work(_,_)", "body": "task_status(X, in_progress)", "memory": "default"}
+  ],
+  "direct_facts_count": 2,
+  "facts_referenced_in_assumptions": [
+    {"assumption": "sprint_planning", "fact": "task_status(f024, in_progress)", "memory": "default"}
+  ],
+  "cross_memory_refs": [
+    {"head": "verify_critical(_)", "body": "default:task_status(X, critical)", "memory": "audit", "qualifier": "default"}
+  ]
+}
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `target` | string | Requested functor, or `functor/arity` when `arity` is provided |
+| `memory` | string | Selected segment or `__all__` |
+| `rules` | array | Rules whose bodies contain the target; each item has `head`, `body`, and owning `memory` |
+| `direct_facts_count` | integer | Number of matching fact clauses; aggregates segments for `__all__` |
+| `facts_referenced_in_assumptions` | array | Matching TMS facts with `assumption`, `fact`, and owning `memory` |
+| `cross_memory_refs` | array | Module-qualified references with rule fields plus owning `memory` and target `qualifier` |
+
+Use the result before refactoring: update every returned rule and direct fact, inspect assumption-backed facts, and review cross-memory qualifiers. Re-run the search after the change and expect no stale references. The tool returns `InvalidArguments` for a missing or invalid `functor`/`arity`, `Memory not mounted: <name>` for an unavailable segment, and `Prolog engine is not initialized` when the selected engine is unavailable.
 
 ## get_kb_overview
 

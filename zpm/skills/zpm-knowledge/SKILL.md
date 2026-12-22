@@ -15,6 +15,8 @@ description: Use ZPM to query Trealla Prolog, manage facts, rules, snapshots and
 3. Use `list_memories` to select the relevant mounted segment for the feature, architecture, feedback or other project scope. For writes, choose a writable segment, falling back to `default` if appropriate. Pass the selected `memory` explicitly. See [memory segments](references/memory-segments.md) for mounting and cross-segment reads.
 4. Check selector support in [MCP tool discovery](references/mcp-tools.md#memory-parameter) or [CLI help](references/cli.md#argument-convention). Inspect predicates in the segment you plan to query or update using [MCP schema discovery](references/mcp-tools.md#get_knowledge_schema) or the [CLI recipe](references/cli.md#discover-a-segments-schema). Use `trace_dependency` for dependency chains and `explain_why` for derivations. When Tower memory is also available, keep narrative decisions and their rationale there unless the project also needs a queryable fact.
 
+Before renaming or changing a predicate, run `find_predicate_references` with its `functor` and, when known, `arity`. Use `memory: "__all__"` to inspect every mounted segment and review `rules`, `direct_facts_count`, `facts_referenced_in_assumptions`, and `cross_memory_refs`. See [predicate reference search](references/mcp-tools.md#find_predicate_references).
+
 Reuse the segment chosen by the user or coordinating agent. Share its name with
 delegated agents and use task identifiers to distinguish phases and findings.
 If the segment is unmounted, check `.zpm/kb/<segment>/` and mount it before use.
