@@ -26,6 +26,7 @@ Operational distinctions:
 - Omit the trailing period in CLI and MCP `fact`, `goal`, and `head`/`body` arguments; tools append it. This convention does not apply to raw Prolog source files or Engine API examples.
 - `remember_fact` asserts; `upsert_fact` matches by functor and first argument. Choose the key deliberately to avoid replacing unrelated knowledge.
 - Choose `forget_fact` for a single match. Use [scoped bulk retraction](references/memory-segments.md#clear-one-segment) for cleanup. `update_fact` fails without mutation when the old fact is absent.
+- Inspect [active assumptions](references/mcp-tools.md#list_assumptions) before choosing [named retraction](references/mcp-tools.md#retract_assumption) or [glob retraction](references/mcp-tools.md#retract_assumptions).
 - Verify the target memory and checkpoint before [restoring a snapshot](references/mcp-tools.md#restore_snapshot).
 
 Read [MCP tools](references/mcp-tools.md) for exact schemas, error shapes, assumptions, proof explanations, consistency checks, and snapshots.

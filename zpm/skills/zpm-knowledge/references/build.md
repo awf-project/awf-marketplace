@@ -54,6 +54,8 @@ Makefile                # top-level targets
 
 The Trealla submodule is compiled as part of `zig build` via the C build step in `build.zig`. No separate make target is needed to build the C library.
 
+Reuse `tool_validation` (`src/tools/validation.zig`) for TMS atom and glob checks. Register the module in `build.zig` for the executable and importing tool test targets.
+
 ## Continuous integration
 
 `.github/workflows/ci.yaml` jobs (lint, test, build) each:

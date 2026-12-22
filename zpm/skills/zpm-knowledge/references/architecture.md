@@ -48,15 +48,18 @@ Rejected alternatives include serialising the full knowledge base on every write
 - If `PersistenceManager` cannot initialize persistence, the engine can accept in-memory writes in **degraded mode**.
 - **Persistence formats** — the WAL uses JSON Lines and snapshots use Prolog source. Each write is fsynced to disk. There are no size limits per clause or per journal file.
 - Keep manual edits out of the active WAL. Use `save_snapshot` for normal WAL rollover.
-- `restore_snapshot` calls `PersistenceManager.restoreSnapshot`, which clears the selected engine with `resetUserKnowledge` before loading the snapshot. Startup recovery calls `PersistenceManager.restore` and replays the journal.
+- Serialize `:- dynamic(F/A).` directives before clauses in `src/persistence/snapshot.zig`. Enumerate declared predicates with `Engine.iterateDeclaredDynamic` and preserve the directives when inspecting or editing snapshot source.
+- Explicit restore calls `PersistenceManager.restoreSnapshot` to clear the selected engine with `resetUserKnowledge` and load the replacement through [`Engine.loadFile`](prolog-engine.md#loadfilepath). Startup recovery calls `PersistenceManager.restore` to load the replay base and apply subsequent WAL entries.
 - **Breaking persistence format**: if upgrading from a version that used the previous text-based WAL/snapshot format, delete `.zpm/data/` before starting the server. Old data is not compatible with the JSON Lines format.
 - Clause mutations journal through the target memory's persistence manager. `clear_context` journals its `retractall` entry after the engine call.
 
 ### WAL locking and recovery
 
 - In `src/persistence/wal.zig`, take `flock(LOCK_EX)` on the stable `journal.lock` before opening `journal.wal` by path for append, replay, or rotation. Append with `O_APPEND`. Keep the lock file in place across rotations so overlapping processes coordinate on the same lock.
+- For assumption retractions, collect the WAL entries and call `PersistenceManager.journalMutations` before changing the engine. `WriteAheadLog.appendBatch` serializes the entries together and issues one `writeAll` and one sync. This avoids separate commits for each retraction step. Return the journal error before mutating the engine.
 - Replay in mutation order. At the first unparseable record or unknown operation, truncate to the last good byte offset and return success. Only the valid prefix is replayed.
 - Rotate to nanosecond-stamped `journal-*.wal` archives. In `src/persistence/manager.zig`, reap only matching archives during snapshot cleanup. Preserve `journal.wal` and `journal.lock`.
+- Keep the active file handle valid during rotation. Rename the journal before closing its handle and replace the handle only after the new journal opens.
 - In `src/cli/bootstrap.zig`, warn and continue if default `PersistenceManager.restore()` fails. Propagate out-of-memory errors. Check startup logs and query expected facts when investigating incomplete recovery.
 - Verify concurrent appends, torn-tail truncation, rotation isolation, and archive cleanup with `make test`. For WAL open failure tests in the remember, update, and forget handlers, replace the fixture's journal path with a directory so the next append fails when reopening it.
 
