@@ -25,10 +25,13 @@ Start the server with the `serve` subcommand — running the binary without argu
 zpm serve
 ```
 
-1. The client sends `server/discover` with the request metadata shown below.
-2. The server returns its supported versions, identity and capabilities.
-3. The client includes the same protocol version, identity and capabilities on each subsequent request.
-4. Closing stdin ends the server process.
+Send a discovery request before calling tools. The server accepts empty `params` for discovery.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}
+```
+
+Check `result.supportedVersions` and `result.capabilities`. Read the server name and version from `result._meta["io.modelcontextprotocol/serverInfo"]`. Include the selected protocol version and client metadata in `params._meta` on each subsequent tool request. Close stdin to end the server process.
 
 ## Tool Discovery
 
