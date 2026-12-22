@@ -83,6 +83,7 @@ steps:
 | `get-knowledge-schema` | no | Inspect user-defined predicates in one memory |
 | `get-kb-overview` | no | Summarize predicates, assumptions, snapshots, mounts and persistence; supports `--sample-size` |
 | `find-predicate-references` | no | Locate rule, direct-fact, assumption, and optional cross-memory references to a predicate |
+| `rename-predicate` | yes | Atomically rename a functor across facts, rules, TMS justifications, and optionally cross-memory references |
 | `forget-fact` | yes | Retract the first matching fact |
 | `clear-context` | yes | Retract matching facts in one memory. See [scoped bulk retraction](memory-segments.md#clear-one-segment). |
 | `update-fact` | yes | Atomic retract+assert (`old_fact` → `new_fact`) |
