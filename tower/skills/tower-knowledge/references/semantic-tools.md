@@ -79,8 +79,8 @@ or package-workspace declarations; it does not merge unrelated projects by share
 server command. Monorepos may have multiple sessions for one language. See [LSP sessions]
 (lsp-sessions.md) for the key, lease, passive-event, and process-tree lifecycle.
 Nested project roots are preserved for language-server initialization, while navigation paths
-remain workspace-relative. Apply the workspace's `.towerignore` policy, including nested
-`.towerignore` files, to navigation results. Cache the policy decision per result path rather
+remain workspace-relative. Apply the effective `.towerignore` policy, including the user-level,
+workspace-root, and nested `.towerignore` files, to navigation results. Cache the policy decision per result path rather
 than assuming the server root is the workspace root. If an exclusion rule cannot be read or
 parsed, return a structured policy failure instead of silently returning a filtered result.
 
