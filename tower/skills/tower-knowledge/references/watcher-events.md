@@ -6,9 +6,9 @@ files. The native watcher and LSP sidecar must not maintain independent recursiv
 ## Directory watch filtering
 
 Tower builds native directory subscriptions from the configured workspace walker used by the index.
-It excludes ignored directory subtrees before registering watches, including nested `.towerignore`
-rules. This is especially important on Linux: an ignored tree must not consume one inotify watch
-per directory.
+It seeds the walker with the optional user-level `.towerignore`, then applies workspace and nested
+`.towerignore` rules before registering watches. This is especially important on Linux: an ignored
+tree must not consume one inotify watch per directory.
 
 Reconcile subscriptions and index membership when any of these occur:
 

@@ -39,6 +39,47 @@ Parse errors and unknown keys fail startup and identify the file that contains t
 file before merging. Other schema validation, including legacy `[plugins]`, timeout bounds,
 dependency roots, and extension settings, runs on the merged effective configuration.
 
+## User-level ignore rules
+
+Tower loads one optional user-level `.towerignore` before the workspace root and nested
+`.towerignore` files:
+
+1. `$XDG_CONFIG_HOME/tower/.towerignore` when `XDG_CONFIG_HOME` is absolute.
+2. `~/.config/tower/.towerignore` when `XDG_CONFIG_HOME` is unset, empty, or relative.
+
+If `HOME` is unavailable, no fallback path exists. A missing user file is harmless. The user file
+is the base layer; workspace-root and nested files override it, and matching uses last-match-wins
+semantics, including `!` negation. Apply patterns relative to the canonical workspace root:
+
+```yaml
+ignore_policy:
+  user_file: "$XDG_CONFIG_HOME/tower/.towerignore"
+  fallback_file: "~/.config/tower/.towerignore"
+  precedence: [user, workspace_root, nested]
+  matching: last_match_wins
+```
+
+For example, a shared user file can exclude generated content while a workspace re-includes a
+needed path:
+
+```text
+# $XDG_CONFIG_HOME/tower/.towerignore
+target/
+node_modules/
+dist/
+```
+
+```text
+# <workspace>/.towerignore
+!dist/fixtures/
+```
+
+The same user rules seed classification and the filesystem walker, so excluded files are absent
+from inventories, searches, watches, and downstream workspace-scoped results. If the user file is
+malformed, classification fails with `PathExclusionError::PolicyEvaluation`; the walker warns and
+skips that matcher. When the user file exists, suppress the warning that a workspace
+`.towerignore` is absent.
+
 ## Initialize without overwriting
 
 ```bash
@@ -308,8 +349,8 @@ configuration automatically.
 ## Workspace preparation and reconciliation
 
 Before serving workspace-dependent requests, the daemon reconciles the eligible filesystem inventory with the
-persisted index on every startup, even when a previous completion marker exists. It uses
-`.towerignore` and the same eligibility rules as `tower_reindex`, preserves identities for
+persisted index on every startup, even when a previous completion marker exists. It uses the
+user-level and workspace `.towerignore` layers and the same eligibility rules as `tower_reindex`, preserves identities for
 surviving paths, and reports added, removed, and unchanged counts on stderr:
 
 ```text
@@ -324,7 +365,8 @@ re-read, rehashed, or rewritten merely because the daemon restarted.
 
 The native watcher manages directory subscriptions from the same configured workspace walker used
 by indexing. It does not recursively watch ignored directory trees, which prevents ignored content
-from consuming Linux inotify capacity. Directory creation, moves, and `.towerignore` changes
+from consuming Linux inotify capacity. This includes trees excluded by the user-level
+`.towerignore`. Directory creation, moves, and workspace or nested `.towerignore` changes
 reconcile the subscription set and index eligibility; a populated tree moved into scope is indexed,
 and a tree moved out of scope is removed from the index. Do not infer watch coverage from a raw
 filesystem event inside an ignored subtree.

@@ -27,7 +27,12 @@ post-scaffold synchronization fails, keep the completed scaffold and rerun eithe
 fixing the instruction target. See [instruction synchronization](instruction-synchronization.md)
 for target selection and recovery.
 Indexing follows `.towerignore`, independently of `.gitignore`. Without it, Tower warns
-and indexes non-hidden files except `.git/`.
+and indexes non-hidden files except `.git/`. Tower also reads the optional user-level
+`$XDG_CONFIG_HOME/tower/.towerignore`, falling back to `~/.config/tower/.towerignore` when
+`XDG_CONFIG_HOME` is unset, empty, or relative. The user file supplies base rules for every
+workspace; workspace and nested files can override them with normal last-match-wins and `!`
+negation semantics. See [configuration and startup](configuration-and-startup.md) for lookup and
+malformed-file behavior.
 
 ```json
 {"mcpServers":{"tower":{"command":"tower","args":["mcp"]}}}
