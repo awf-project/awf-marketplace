@@ -27,3 +27,20 @@ Index visibility: [setup](setup.md). Write contracts: [safe edits](safe-edits.md
 Payloads may be JSON inside a text content block.
 Errors: unknown tool `-32001`, missing resource `-32002`, invalid arguments `-32602`,
 execution failure `-32603`.
+
+## Validate `find_file` scaling
+
+When changing indexed file search, keep correctness and performance assertions separate:
+
+- Assert the expected paths directly.
+- Measure a small and 10x larger file set in the same run; require the larger search to stay
+  well below 40x the baseline. A quadratic regression approaches 100x and remains visible without
+  making debug-build wall-clock time a flaky contract.
+- Keep the absolute 100 ms AC4 bound as an ignored release test. Run it explicitly with:
+
+```sh
+cargo test --release -p core_engine --lib -- --ignored ac4_
+```
+
+Do not use a debug-build wall-clock assertion as the only performance guard: loaded machines can
+exceed it even when search complexity is unchanged.

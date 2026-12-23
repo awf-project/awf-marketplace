@@ -27,6 +27,7 @@ the extension directories from its own startup. See [extensions](references/exte
 | Question | First lookup |
 |---|---|
 | Where does this exact string or path occur? | Use `tower_search_text` or `tower_find_file` in the indexed workspace. Check the search scope when completeness matters. |
+| Need to validate `find_file` performance? | Check correctness separately, then compare a same-run baseline with 10x more files; require scaling well below 40x. Keep absolute latency limits in ignored release-only tests. See [files and search](references/files-and-search.md). |
 | Need search results from configured dependency roots? | Configure `[dependencies]`, then pass an explicit `scope` with `dependencies: true` to `tower_search_text` or `tower_find_file`. Treat dependency locators as read-only. See [dependency search](references/dependency-search.md). |
 | Need read-only information from another configured workspace? | Use `tower_list_projects`, then `tower_query_project` with exactly one project selector and a classified read-only native tool. See [project queries](references/project-queries.md). |
 | Need a bounded host command? | Use `tower_run_command` only when the workspace explicitly enables `[shell]`; select a named allowlisted command and a workspace-contained `cwd`. See [shell commands](references/shell-commands.md). |
