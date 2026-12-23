@@ -156,3 +156,8 @@ For daemon integration, verify that the extension is lazy until its first tool c
 calls finish before initialization acknowledgement, concurrent host-call responses remain
 matched to their request IDs, invalid manifests are not advertised, and shutdown leaves no
 protocol or workspace data exposed.
+
+When testing timeout recovery, distinguish the intentional tool-call timeout from restart
+startup: use a budget that leaves the respawned sidecar enough time to initialize under load,
+then assert that the first failure reports `invokeTool`, not `initialize`. A tight shared budget
+can make a slow restart look like the expected tool timeout and produce a flaky test.
