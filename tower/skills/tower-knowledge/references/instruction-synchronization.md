@@ -8,8 +8,12 @@ tower init --sync-instructions
 ```
 
 `tower init` creates missing `.towerignore` and `.tower/config.toml`, then synchronizes concise
-Tower MCP guidance. `--sync-instructions` is recovery/refresh-only: it updates agent guidance but
-does not create or modify either Tower scaffold file.
+Tower MCP guidance. Existing regular scaffold files are preserved and reported as notes; this
+includes a hand-written `.towerignore`, so a missing config is still created and initialization
+continues. A fully initialized workspace can be initialized again successfully. A non-regular
+`.towerignore` is an error because Tower cannot read it as ignore rules. `--sync-instructions` is
+recovery/refresh-only: it updates agent guidance but does not create or modify either Tower
+scaffold file.
 
 ## Target selection
 

@@ -15,8 +15,12 @@ Tower also loads the optional user configuration from
 `$XDG_CONFIG_HOME/tower/config.toml`, or `~/.config/tower/config.toml` when the variable is
 unset or empty; the workspace file overrides it. See [configuration and startup](configuration-and-startup.md)
 for merge and validation rules.
-It creates each scaffold file only when absent and preserves existing bytes; it does not start
-formatters or mark the index complete. Instruction synchronization updates only Tower's marked
+It creates each scaffold file only when absent and preserves existing bytes. A regular existing
+`.towerignore` is valid: Tower prints a note, continues creating a missing config, synchronizes
+instructions, and exits successfully. Running `tower init` in a fully initialized workspace also
+succeeds and prints notes for the preserved files. A `.towerignore` that is not a regular file
+(for example, a directory) is an initialization error. Tower does not start formatters or mark
+the index complete. Instruction synchronization updates only Tower's marked
 block and preserves the rest of the selected document. Use `tower init --sync-instructions` to
 refresh guidance without creating or changing `.towerignore` or `.tower/config.toml`. If the
 post-scaffold synchronization fails, keep the completed scaffold and rerun either command after
