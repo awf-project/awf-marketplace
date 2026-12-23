@@ -157,7 +157,7 @@ Every workflow run produces a root `workflow.run` span. Child spans are created 
 ```
 workflow.run
   step.<name>
-    agent.call   (attributes: provider, model, input_tokens, output_tokens)
+    agent.call   (attributes: step.name, provider, model, token usage)
   parallel.<id>
     step.<name>
   loop.<id>
@@ -170,9 +170,64 @@ workflow.run
 |------|------------|
 | `workflow.run` | workflow name, `workflow_id`, `attempt`, `workflow.outcome`, optional `parent_attempt_id`, and optional `project_reference` |
 | `step.<name>` | step name |
-| `agent.call` | `provider`, `model`, `input_tokens`, `output_tokens` |
+| `agent.call` | `step.name`, effective `provider` and `model`, plus the token attributes below |
 | `parallel.<id>` | parallel block identifier |
 | `loop.<id>` | loop block identifier |
+
+## Agent-call telemetry
+
+Use the `agent.call` span to attribute one agent-step invocation without exporting prompt, completion, credentials, or provider error text. AWF projects the resolved provider and effective model returned by the provider, not only the configured request values. Conversation and resumable calls use the same span and project the usage returned for that invocation.
+
+| Attribute | Meaning | Presence |
+|-----------|---------|----------|
+| `step.name` | Workflow step identity | Always |
+| `provider` | Resolved provider name, after alias resolution | When resolved |
+| `model` | Effective provider-reported model | When reported |
+| `tokens_input` | Input token count | When known |
+| `tokens_output` | Output token count | When known |
+| `tokens_cached_input` | Cached portion of input tokens | When known |
+| `tokens_total` | Known aggregate token count | When known |
+| `tokens_used` | Legacy alias of `tokens_total` | With `tokens_total` |
+| `tokens_estimated` | `true` for tokenizer-derived counts, `false` for measured counts | When any count is known |
+
+Treat omitted attributes as unavailable. Do not convert an omitted value to zero: an explicit `0` is a real reported count and remains `0`. If only a subset of counts is known, export only that subset. Multi-turn usage merges only fields present in the contributing turns; a missing field does not erase a known field from another turn.
+
+CLI providers mark tokenizer-derived counts as estimated and synchronize the estimate after extracting the final assistant text. If tokenization fails, omit the unreliable detailed usage rather than fabricating counts. OpenAI-compatible providers map optional API usage fields, including cached input, and use the response model when present.
+
+Detailed usage is telemetry-only. Workflow interpolation exposes the compatible `TokensInput`, `TokensOutput`, `TokensEstimated`, and `TokensUsed` state fields, but not `tokens_cached_input` or a detailed usage object. See [Agent steps](agent-steps.md#response-handling) and [Interpolation](interpolation.md#agent-state-outputs).
+
+Configure tracing and keep workflow logic on the compatible state projection:
+
+```yaml
+# .awf/config.yaml
+telemetry:
+  exporter: "localhost:4317"
+```
+
+```yaml
+name: trace-agent-usage
+version: "1.0.0"
+states:
+  initial: analyze
+  analyze:
+    type: agent
+    provider: openai_compatible
+    prompt: "Summarize the repository in one sentence."
+    options:
+      base_url: "http://localhost:11434/v1"
+      model: llama3
+    on_success: report
+  report:
+    type: step
+    command: >-
+      echo "tokens={{.states.analyze.TokensUsed}} estimated={{.states.analyze.TokensEstimated}}"
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+The resulting `agent.call` span may additionally contain `tokens_input`, `tokens_output`, `tokens_cached_input`, and `tokens_total`; a workflow cannot read those detailed attributes.
 
 ## Backend Examples
 
