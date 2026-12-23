@@ -620,6 +620,7 @@ Plugin inputs can use these validation rules:
 |------|------|---------|
 | `url` | string | Validates URL format |
 | `email` | string | Validates email format |
+| `delegation-target` | string | Marks a qualified plugin target used by delegated operation schemas |
 | `pattern` | string | Custom regex pattern |
 | `enum` | any | Allowed values list |
 | `min`/`max` | integer | Numeric range |
@@ -635,6 +636,9 @@ operations:
         required: true
         validation:
           url: true
+      - name: backend
+        type: string
+        validation: delegation-target
       - name: recipient
         type: string
         required: true

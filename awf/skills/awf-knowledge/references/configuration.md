@@ -121,13 +121,18 @@ When both a config `default_backend` and an explicit `backend` input are set, th
 
 ### Notifier Plugin
 
-Configure defaults for the standalone `notifier.*` plugin under its plugin key. These settings are separate from the legacy `plugins.notify` provider:
+Configure defaults for the standalone `notifier.*` router in the plugin state file. These settings are separate from the legacy `plugins.notify` provider. With default storage, use `${XDG_DATA_HOME:-$HOME/.local/share}/awf/plugins/plugins.json`; with `--storage`, use `<storage>/plugins/plugins.json`:
 
-```yaml
-plugins:
-  notifier:
-    backend: slack
-    default_channel: "#builds"
+```json
+{
+  "notifier": {
+    "enabled": true,
+    "config": {
+      "backend": "notifier-slack",
+      "default_channel": "C01234567"
+    }
+  }
+}
 ```
 
 | Key | Description |
@@ -135,7 +140,7 @@ plugins:
 | `backend` | Adapter runtime ID used when an operation omits `backend` |
 | `default_channel` | Channel used when an operation omits `channel` |
 
-The plugin reads these defaults during initialization. Per-operation `backend` and `channel` inputs override them. The plugin must be installed and enabled before `awf validate` or execution. See [Notifier Reference](notifier.md) for operation schemas and adapter requirements.
+The router reads these defaults during initialization. Per-operation `backend` and `channel` inputs override them. Install and enable the router and selected adapter before `awf validate` or execution. Authorize each delegated adapter operation in the router manifest. See [Notifier Reference](notifier.md) for operation schemas, adapter setup, and delegation.
 
 ### Tracker Plugin
 
