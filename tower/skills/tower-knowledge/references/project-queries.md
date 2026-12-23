@@ -91,6 +91,27 @@ unavailable configured target produces a bounded, project-attributed error; loca
 usable. After target initialization, the routed operation keeps its own configured budget and
 caller cancellation.
 
+The routed MCP session correlates every response with its request ID. When a call times out, keep
+any partly read line intact and discard a later response only when its ID belongs to a call already
+abandoned by timeout. Do not consume or reinterpret a response for the active call. An unexpected
+ID that does not belong to an abandoned call remains an error; never advance a later call with a
+stale response.
+
+```yaml
+routed_session_timeout:
+  timed_out_request: 144
+  late_reply:
+    id: 144
+    action: discard
+  active_request:
+    id: 145
+    reply_id: 145
+    action: accept
+  unrelated_reply:
+    id: 999
+    action: error
+```
+
 For application errors, branch on the numeric JSON-RPC code and `data.code`, not the message:
 
 | JSON-RPC code | `data.code` | Meaning |
