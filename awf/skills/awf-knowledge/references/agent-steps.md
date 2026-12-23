@@ -970,6 +970,8 @@ Agent responses are captured in state:
 | `openai_compatible` | API `usage` response fields |
 | Any (no data emitted) | Fallback: `len(output)/4`; sets `TokensEstimated: true` |
 
+The detailed usage record used by telemetry is presence-aware and is not exposed as a workflow state object. It can contain `input`, `output`, `cached input`, and `total` independently; an explicitly reported zero is present, while an unavailable field is absent. `TokensInput`, `TokensOutput`, `TokensEstimated`, and `TokensUsed` remain the interpolation-compatible projection. Cached-input detail is telemetry-only. See [Tracing - Agent-call telemetry](tracing.md#agent-call-telemetry).
+
 Providers may report the model used for the step. AWF copies that identifier into `Model` and persists it for ordinary, resumable, and interactive agent steps. Claude extracts the model from its `init` event independently of the `result` event's usage, so a missing or malformed usage object does not erase a valid reported model. Providers that do not report a model leave `Model` empty, and JSON state omits the field. `Model` is persisted execution metadata only: do not use it in workflow templates. It is not included in transcript payloads or SSE step frames.
 
 Provider billing is copied from the provider usage record into `CostUSD`. A provider that explicitly reports zero is different from one that reports no price: persisted workflow state, transcript payloads, facade events, and SSE include `cost_usd: 0` only for the former and omit the field for the latter. Do not infer price from token counts.

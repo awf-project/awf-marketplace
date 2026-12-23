@@ -19,10 +19,10 @@ State property names must be uppercase (Go template convention):
 ```yaml
 {{.states.step_name.Output}}            # Extracted assistant text (CLI providers) or API text; cleaned if output_format set
 {{.states.step_name.ExitCode}}          # Exit code (integer, POSIX 0-255)
-{{.states.step_name.TokensInput}}       # Input tokens (agent steps; real count or fallback estimate)
-{{.states.step_name.TokensOutput}}      # Output tokens (agent steps; real count or fallback estimate)
+{{.states.step_name.TokensInput}}       # Compatible input-token projection (real count or fallback estimate)
+{{.states.step_name.TokensOutput}}      # Compatible output-token projection (real count or fallback estimate)
 {{.states.step_name.TokensEstimated}}   # true when provider did not emit token data (len/4 fallback)
-{{.states.step_name.TokensUsed}}        # Aggregate token count (legacy; prefer TokensInput/TokensOutput)
+{{.states.step_name.TokensUsed}}        # Compatible aggregate token count (legacy; prefer TokensInput/TokensOutput)
 {{.states.step_name.CostUSD}}           # Provider-reported cost in US dollars; template value is zero when unavailable
 {{.states.step_name.SessionID}}         # Provider session ID; empty when the step has no conversation
 {{.states.step_name.Response.field}}    # Parsed field — heuristic for ALL providers when Output is valid JSON
@@ -82,7 +82,7 @@ command: echo "Severity: {{.states.analyze.Response.severity}}"
 # Parsed JSON from output_format: json - explicit (with fence-stripping + validation)
 command: echo "Severity: {{.states.analyze.JSON.severity}}"
 
-# Token usage — granular fields (preferred)
+# Token usage — compatible state projections
 command: echo "Input: {{.states.analyze.TokensInput}} Output: {{.states.analyze.TokensOutput}}"
 
 # Token estimation flag — true when provider did not emit token data (fallback len/4 used)
@@ -109,6 +109,8 @@ command: echo "Cost USD: {{.states.analyze.CostUSD}}"
 | Any (no data emitted) | Fallback: `len(output)/4` | `true` |
 
 `Model` is copied from provider metadata when available and persisted in serialized workflow state. It is not exposed through template interpolation, transcript payloads, or SSE frames. Use provider configuration or external execution metadata when a workflow needs to report the requested model.
+
+The detailed token-usage record is telemetry-only. Do not expect a `Usage` object or a cached-input field in workflow interpolation. AWF exposes only the compatible `TokensInput`, `TokensOutput`, `TokensEstimated`, and `TokensUsed` projections listed above; their values may be estimates. See [Tracing - Agent-call telemetry](tracing.md#agent-call-telemetry) for the presence-aware detailed attributes.
 
 `CostUSD` is copied from provider billing metadata when available. The template value is `0` when billing is unavailable, but serialized workflow state, transcript payloads, facade events, and SSE distinguish unavailable pricing from an explicitly reported zero: omit `cost_usd` only when no price was reported.
 
