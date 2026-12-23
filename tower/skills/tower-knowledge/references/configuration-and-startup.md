@@ -47,9 +47,12 @@ tower init
 
 Initialization creates the workspace `.tower/config.toml` and `.towerignore` only when the corresponding
 file is absent. It preserves existing bytes and does not start formatters or create an
-index-completion marker. If only one file exists, it creates the other. After scaffolding,
-initialization synchronizes the marked Tower MCP guidance block in the root instruction target;
-use `tower init --sync-instructions` to refresh that block without changing either scaffold file.
+index-completion marker. If only one file exists, it creates the other. A regular existing
+`.towerignore` is not an error: Tower prints a note, continues initialization, synchronizes the
+marked Tower MCP guidance block, and exits 0. A second run in a fully initialized workspace
+succeeds with notes for both preserved files. A non-regular `.towerignore` (such as a directory)
+stops initialization. Use `tower init --sync-instructions` to refresh the guidance block without
+changing either scaffold file.
 See [instruction synchronization](instruction-synchronization.md) for target precedence, marker
 validation, and recovery behavior.
 
