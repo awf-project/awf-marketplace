@@ -118,6 +118,26 @@ conservative (UTF-8 bytes plus separator cost), not tokenizer-specific; the tool
 chunk would exceed the budget. A zero budget returns no chunks and reports eligible context that
 could not fit.
 
+For tasks longer than 240 characters, Tower derives at most 8 short sub-queries from the title,
+lines, and sentences, embeds them in one provider batch, and scores each candidate by its best
+sub-query match. It then applies the existing lexical blend (`0.8` semantic, `0.2` lexical) using
+named identifiers and workspace paths from the task. Identifier extraction is bounded to the first
+32 symbols and paths. This preserves named files in long multi-step tasks without growing peak
+memory with the number of sub-queries.
+
+Tasks of 240 characters or fewer use the original single-query path and return a byte-identical
+response. The request contract is unchanged:
+
+```yaml
+name: tower_semantic_context_for_task
+arguments:
+  task: >-
+    Update Space, RepositoryManager, PushTracker, and RefsPushedHandler across the push workflow;
+    preserve existing tests and document the event flow.
+  token_budget: 1200
+  limit: 6
+```
+
 ## Handle failures
 
 Treat structured tool payloads as operation results, not MCP transport failures:
