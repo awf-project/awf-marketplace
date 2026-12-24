@@ -86,14 +86,16 @@ Configure OpenTelemetry distributed tracing under the `telemetry:` key:
 telemetry:
   exporter: "localhost:4317"   # OTLP gRPC endpoint
   service_name: "my-service"   # defaults to awf
+  profile: "minimal"           # optional privacy-preserving export projection
 ```
 
 | Key | Type | Description |
 |-----|------|-------------|
 | `exporter` | string | OTLP gRPC endpoint (`host:port`). If absent, AWF checks standard OTEL endpoint variables. |
 | `service_name` | string | Service name reported in traces. Defaults to `awf` when no flag, config, or environment value is set. |
+| `profile` | string | Telemetry export profile. Empty uses the default profile; `minimal` allowlists reviewed privacy-safe spans and attributes. |
 
-Per-run overrides are available via `--otel-exporter` and `--otel-service-name` flags on `awf run`. CLI flags take precedence over config values. If both are unset, AWF uses `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`, for the endpoint and `OTEL_SERVICE_NAME` for the service name. The fallback also applies to `awf serve` and `awf tui`.
+Per-run overrides are available via `--otel-exporter`, `--otel-service-name`, and `--otel-profile` on `awf run` and `awf resume`. Explicit CLI flags take precedence over config values. Accepted profile values are empty and `minimal`; any other value is a user input error. If endpoint or service name flags and config values are unset, AWF uses `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`, for the endpoint and `OTEL_SERVICE_NAME` for the service name. The endpoint and service-name fallback also applies to `awf serve` and `awf tui`.
 
 **Details**: [Distributed Tracing Reference](tracing.md)
 

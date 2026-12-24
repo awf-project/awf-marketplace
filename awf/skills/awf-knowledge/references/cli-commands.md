@@ -138,6 +138,7 @@ Place a file at `.awf/prompts/<pack>/override.md` to override any pack-embedded 
 `--validator-timeout` applies only to validator plugins. Workflow execution deadlines are configured with each state's optional `timeout` field; omission does not impose a CLI default. See [Execution timeouts](timeouts.md).
 | `--otel-exporter` | OTLP gRPC endpoint for distributed tracing (overrides `telemetry.exporter` in config and endpoint environment fallbacks) |
 | `--otel-service-name` | Service name for traces (overrides `telemetry.service_name` in config and `OTEL_SERVICE_NAME`) |
+| `--otel-profile` | Telemetry export profile; accepted values are empty and `minimal` (overrides `telemetry.profile`) |
 
 ### Error Behavior
 
@@ -347,7 +348,7 @@ Each resume allocates and saves a new attempt with a cleared exit code. The pred
 
 Resume starts the enabled plugin system before preflight and shuts it down on every exit path. Plugin-provided operations, custom step types, validators, and event subscriptions are therefore available during the resumed run. A plugin that fails to start fails the command with `failed to initialize plugins`; `resume` has no `--skip-plugins` flag.
 
-Resume shares run execution setup and result handling: configure OTLP tracing with the same flags or project/environment settings, use the same output modes, and retain structured step results. Resume-created audit records, transcripts, plugin events, and spans carry the new attempt's correlation tuple; cleanup runs on success, failure, and setup errors.
+Resume shares run execution setup and result handling: configure OTLP tracing with the same flags or project/environment settings, including `--otel-profile`, use the same output modes, and retain structured step results. Resume-created audit records, transcripts, plugin events, and spans carry the new attempt's correlation tuple; cleanup runs on success, failure, and setup errors.
 
 Resume preserves the saved timeout presence and cancellation semantics. An input override that changes a timeout is validated before execution and does not mutate the saved execution when preflight fails.
 
