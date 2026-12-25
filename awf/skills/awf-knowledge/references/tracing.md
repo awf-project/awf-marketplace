@@ -2,7 +2,7 @@
 
 ## Overview
 
-AWF emits OpenTelemetry spans for workflow executions, exportable to any OTLP-compatible backend (Jaeger, Grafana Tempo, Honeycomb, Datadog). Tracing is completely opt-in: when no exporter is configured, there is zero overhead and no network connections are attempted. `awf run`, `awf serve`, and `awf tui` can read standard OTEL environment variables when flags and project config do not provide values.
+AWF emits OpenTelemetry spans for workflow executions, exportable to any OTLP-compatible backend (Jaeger, Grafana Tempo, Honeycomb, Datadog). Tracing is completely opt-in: when no exporter is configured, there is zero overhead and no network connections are attempted. `awf run`, `awf resume`, `awf serve`, and `awf tui` can read standard OTEL environment variables when flags and project config do not provide values.
 
 ## Quick Start
 
@@ -31,7 +31,7 @@ telemetry:
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
-| `exporter` | string | no | OTLP gRPC endpoint (`host:port`). If absent, use the environment fallback below. |
+| `exporter` | string | no | OTLP gRPC endpoint as `host:port`, `http://...`, or `https://...`. If absent, use the environment fallback below. |
 | `service_name` | string | no | Service name in traces. Defaults to `awf` when no other value is set. |
 | `profile` | string | no | Export profile. Empty uses the default profile; `minimal` exports only the reviewed privacy-safe projection. |
 
@@ -69,7 +69,25 @@ export OTEL_SERVICE_NAME="my-service"
 awf run my-workflow
 ```
 
-Use `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` first for the exporter endpoint; AWF falls back to `OTEL_EXPORTER_OTLP_ENDPOINT` when the trace-specific variable is unset. `OTEL_SERVICE_NAME` supplies the service name, which otherwise defaults to `awf`. The fallback applies to `awf run`, `awf serve`, and `awf tui`.
+Use `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` first for the exporter endpoint; AWF falls back to `OTEL_EXPORTER_OTLP_ENDPOINT` when the trace-specific variable is unset. `OTEL_SERVICE_NAME` supplies the service name, which otherwise defaults to `awf`. The fallback applies to `awf run`, `awf resume`, `awf serve`, and `awf tui`.
+
+### Endpoint resolution and transport
+
+Resolve the endpoint before constructing the OTLP gRPC exporter. An endpoint selected by `--otel-exporter` or `telemetry.exporter` is authoritative, including its transport scheme; do not let an environment endpoint replace `http` with `https` or vice versa. Use a bare `host:port` when the collector uses the default plaintext transport, or specify the transport explicitly:
+
+```yaml
+# .awf/config.yaml
+telemetry:
+  exporter: "http://collector.internal:4317"
+```
+
+```yaml
+# .awf/config.yaml for a trusted TLS collector
+telemetry:
+  exporter: "https://collector.internal:4317"
+```
+
+Normalize only a terminal root slash: `https://collector.internal:4317/` is equivalent to `https://collector.internal:4317`. Preserve meaningful endpoint paths and query strings. This normalization applies to explicitly selected endpoints and environment fallbacks alike.
 
 ### Priority order
 
