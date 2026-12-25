@@ -130,6 +130,50 @@ initialization completion, tool and event dispatch, declared and missing capabil
 failures, shutdown, and protocol compatibility. Keep bundled and external extensions on the same
 scenarios so a private-engine dependency cannot silently re-enter the public path.
 
+## Process-backed test fixtures
+
+When a daemon test must execute a generated script, make a child process write the file, wait for
+the writer to exit, and only then spawn the script. A test process that writes the file directly
+can race with a sibling test and leave the executable open for writing; on Unix, the subsequent
+spawn can fail with `ETXTBSY`. Do not ignore the spawn error or infer fixture success only from a
+later output file.
+
+Use the writer's stdin for the script body so the parent never opens the fixture for writing:
+
+```rust
+use std::io;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+fn write_and_run_fixture(script_path: &Path, script_body: &str) -> io::Result<()> {
+    let mut writer = Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod +x \"$1\"", "write-fixture"])
+        .arg(script_path)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    writer
+        .stdin
+        .take()
+        .expect("writer stdin")
+        .write_all(script_body.as_bytes())?;
+    assert!(writer.wait()?.success());
+
+    let status = Command::new(script_path).status()?;
+    assert!(status.success());
+    Ok(())
+}
+```
+
+Keep the invariant explicit in fixture reviews:
+
+```yaml
+process_fixture:
+  writer: child_process
+  execute_after_writer_exit: true
+  spawn_errors: asserted
+```
+
 ## Error and isolation boundaries
 
 Keep private transport, host, and plugin failures inside the SDK. Return sanitized public
