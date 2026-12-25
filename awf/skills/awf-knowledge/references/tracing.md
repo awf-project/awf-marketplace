@@ -26,25 +26,31 @@ open http://localhost:16686
 telemetry:
   exporter: "localhost:4317"   # OTLP gRPC endpoint
   service_name: "my-service"   # defaults to awf when omitted
+  profile: "minimal"           # optional privacy-preserving export projection
 ```
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
 | `exporter` | string | no | OTLP gRPC endpoint (`host:port`). If absent, use the environment fallback below. |
 | `service_name` | string | no | Service name in traces. Defaults to `awf` when no other value is set. |
+| `profile` | string | no | Export profile. Empty uses the default profile; `minimal` exports only the reviewed privacy-safe projection. |
 
 ### CLI flags (per-run override)
 
 ```bash
 awf run <workflow> \
   --otel-exporter localhost:4317 \
-  --otel-service-name my-service
+  --otel-service-name my-service \
+  --otel-profile minimal
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--otel-exporter` | OTLP gRPC endpoint. Overrides config and endpoint environment fallbacks. |
 | `--otel-service-name` | Service name for traces. Overrides config and `OTEL_SERVICE_NAME`. |
+| `--otel-profile` | Export profile. Overrides `telemetry.profile`; accepted values are empty and `minimal`. |
+
+Use the profile flag on `awf run` or `awf resume`. Invalid profile values are user input errors. A tracing exporter or provider initialization failure does not fail workflow execution; AWF uses no-op telemetry for that run.
 
 ### Environment fallback
 
@@ -73,6 +79,34 @@ Resolve each setting independently, in this order:
 |---------|------------------------------|
 | Endpoint | `--otel-exporter` → `telemetry.exporter` → `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` → `OTEL_EXPORTER_OTLP_ENDPOINT` → disabled |
 | Service name | `--otel-service-name` → `telemetry.service_name` → `OTEL_SERVICE_NAME` → `awf` |
+| Profile | `--otel-profile` → `telemetry.profile` → default profile |
+
+The profile setting is resolved independently from endpoint and service name. An explicit `--otel-profile` value wins even when the project config selects another profile. The profile is per invocation and is not persisted into workflow state or preview output.
+
+## Minimal privacy profile
+
+Select `minimal` when exported telemetry must exclude user identity and execution content. The projection runs at the exporter boundary, so it removes disallowed data even when application spans contain it.
+
+```yaml
+# .awf/config.yaml
+telemetry:
+  exporter: "localhost:4317"
+  profile: minimal
+```
+
+The profile exports only these span names:
+
+`workflow.run`, `parallel`, `loop.for_each`, `loop.while`, `shell.execute`, `plugin.rpc`, and `agent.call`.
+
+It allowlists these attributes; omitted values remain omitted and explicit zero values are retained:
+
+| Type | Attributes |
+|------|------------|
+| String | `workflow_id`, `attempt_id`, `parent_attempt_id`, `project_reference`, `workflow.outcome`, `step_occurrence_id`, `error.code`, `error.category`, `step.name`, `provider`, `model` |
+| Integer | `workflow_attempt`, `attempt_ordinal`, `exit_code`, `tokens_input`, `tokens_output`, `tokens_cached_input`, `tokens_total`, `tokens_used` |
+| Boolean | `tokens_estimated` |
+
+Minimal telemetry drops all other attributes, spans with other names, events, links, and instrumentation details. It replaces resource metadata with only `service.name: awf`, uses an `awf` instrumentation scope, and exports an empty status except for `workflow.outcome: failure` spans that retain error status. It never exports user identity, workflow inputs, commands, prompts, outputs, credentials, error text, host/resource metadata, or exporter/instrumentation metadata.
 
 ## Correlation
 
