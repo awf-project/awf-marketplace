@@ -48,11 +48,17 @@ Use the same scope with filename search:
 ```yaml
 name: tower_find_file
 arguments:
-  query: pool
+  query: "*.rs"
+  limit: 20
   scope:
-    workspace: false
+    workspace: true
     dependencies: true
 ```
+
+When both origins are enabled, filename hits are ranked together before `limit` is applied;
+the best results can come from either the workspace or a dependency root. Scoped filename
+responses use `results` objects with `locator`, `path`, `origin`, and `match_kind`, plus
+`root_id` for dependency hits, and report the pre-limit count in `total`.
 
 Omit `scope` to preserve the legacy workspace-only response. Setting both flags to `false`
 returns no hits but still returns the current dependency report.
