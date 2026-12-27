@@ -9,7 +9,9 @@ manifest declaration.
 Apply these rules in order:
 
 1. Include native Tower tools first.
-2. Convert eligible extension declarations to public names. Use `tower_<extension>_<tool>` except
+2. Convert eligible extension declarations to public names. Native controls such as
+   `tower_extension_reload` are included before extension declarations. Use
+   `tower_<extension>_<tool>` except
    for the shortened names owned by `semantic_context` (`tower_semantic_*`) and `agent_memory`
    (`tower_memory_*`).
 3. Skip ineligible tools and the internal `_tower_catch_up_fence` declaration.
@@ -32,3 +34,13 @@ installed manifests into `AGENTS.md` or `CLAUDE.md`.
 The offline catalog is a guidance snapshot, not proof that a sidecar is ready. After connecting,
 inspect the server's `tools/list` and readiness state before invoking extension tools. A tool can be
 visible while its capability is still gated by startup or event catch-up.
+
+`tower_extension_reload` is a native mutating control tool with this request shape:
+
+```json
+{"extension":"ast"}
+```
+
+It is listed independently of extension-contributed tools. Dispatch only after checking
+extension readiness; the response reports activation or a stable rejection/abort reason.
+See [extension reload](extension-reload.md).

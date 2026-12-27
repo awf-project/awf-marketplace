@@ -22,6 +22,22 @@ command = ["agent_memory_extension"]
 required = ["agent_memory_storage"]
 ```
 
+Reload is opt-in. Mark only stateless extensions as reloadable; the host rejects the default
+`unsupported` policy without touching the active process:
+
+```toml
+name = "ast"
+version = "0.1.0"
+command = ["ast_extension"]
+activation = "eager"
+reload = "stateless"
+```
+
+The replacement must keep the extension identity, protocol, reload policy, permissions,
+capabilities, event subscriptions, tool set, descriptions, and schemas compatible with the
+active contract. See [extension reload](extension-reload.md) for the control tool,
+configuration, and lifecycle.
+
 ## Discovery/install
 
 `--extensions-dir` > `TOWER_EXTENSIONS_DIR` > default global XDG `tower/extensions/`
