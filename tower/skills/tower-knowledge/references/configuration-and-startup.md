@@ -106,6 +106,13 @@ Use `[extensions]` for native sidecars and `[formatter.tools.<id>]` for host-own
 # Optional: request_timeout_secs = 30
 disabled = ["lsp"]
 
+# Optional live reload; all four fields are required to enable it.
+[extensions.reload]
+operation_timeout_secs = 30
+initialize_timeout_secs = 10
+drain_timeout_secs = 10
+event_buffer_capacity = 256
+
 [formatter.tools.rustfmt]
 argv = ["rustfmt", "--edition", "{rust_edition}"]
 extensions = ["rs"]

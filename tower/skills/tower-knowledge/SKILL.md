@@ -52,6 +52,7 @@ the extension directories from its own startup. See [extensions](references/exte
 | Why is an agent-memory tool unavailable? | Inspect the application error: `-32008` reports `not_declared`, `not_permitted`, or `workspace_identity_unavailable`. The extension is not spawned for these storage failures, and the error does not count toward quarantine. See [agent memory](references/agent-memory.md). |
 | Need to delete a declaration and account for references? | Use `tower_safe_delete_symbol` with `dry_run:true`; apply only a `previewed` complete plan. See [safe delete](references/safe-delete.md). |
 | Need to install or configure sidecars? | Use `make install-extensions` for local installs, `GLOBAL=1` for the XDG global scope, or `EXT_DEST=<dir>` for an explicit destination. Then use canonical `[extensions]` tables; see [extensions](references/extensions.md) and [configuration and startup](references/configuration-and-startup.md). |
+| Need to replace a running sidecar without restarting the daemon? | Declare `reload = "stateless"`, configure all `[extensions.reload]` bounds, then call `tower_extension_reload` with the manifest name. Inspect `outcome`, `reason`, and generation/build fields; failed preparation never displaces the active generation. See [extension reload](references/extension-reload.md). |
 | Need to develop an extension outside the Tower checkout? | Run `tower extension new`, build, `tower extension check`, then `tower extension link ... --workspace-dir ...`; restart the workspace daemon after linking. See [external extension development](references/extension-development.md). |
 | Why is a tool listed, renamed, or missing from MCP? | Treat `tools/list` and instruction guidance as one deterministic public projection: native tools win collisions, only eligible extension tools appear, internal fences are hidden, malformed schemas become `{}`, and output is sorted by public name. See [MCP public-tool catalog](references/mcp-public-tool-catalog.md). |
 
@@ -61,9 +62,11 @@ before activation and requires the workspace policy for automatic daemon restart
 [extension watch](references/extension-watch.md).
 
 After installing or replacing an extension, restart the shared daemon and reconnect the
-client before expecting the new binary or manifest to load. `make install-extensions`
-updates extensions only; update the Tower server separately. Coordinate `tower shutdown`
-because it stops the daemon for every connected client.
+client before expecting a new binary or manifest to load. For a running reload, use the
+explicit MCP control only for a reloadable extension; it preserves the active generation
+until the replacement is ready. `make install-extensions` updates extensions only; update
+the Tower server separately. Coordinate `tower shutdown` because it stops the daemon for
+every connected client. See [extension reload](references/extension-reload.md).
 
 Treat workspace reconciliation and extension catch-up as readiness barriers: wait for the
 daemon/capability readiness state before issuing dependent requests, and retry after a startup
@@ -138,3 +141,4 @@ Read only the reference needed:
 - Rust sidecar authoring with the native SDK: [extension SDK](references/extension-sdk.md).
 - Project-scoped memory workflows, privacy, durability, and tool contracts: [agent memory](references/agent-memory.md).
 - Local rebuild, staged activation, and daemon safety: [extension watch](references/extension-watch.md).
+- Zero-downtime replacement of a running sidecar: [extension reload](references/extension-reload.md).
