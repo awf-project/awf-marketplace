@@ -176,6 +176,7 @@ awf/
 │       ├── list_helpers_test.go # List helper unit tests
 │       ├── cli_test_helpers_test.go  # Shared CLI test utilities (v0.5.28)
 │       ├── migration_coverage_test.go  # Migration notice tests (v0.5.37, 181 lines, 8 tests)
+│       ├── execution_wiring.go  # Shared dependency assembly and idempotent cleanup for run/resume/serve
 │       ├── run.go               # Main run command implementation
 │       ├── run_agent_test.go         # Agent execution tests (14 tests, v0.5.28)
 │       ├── run_execution_test.go     # Execution flow tests (9 tests, v0.5.28)

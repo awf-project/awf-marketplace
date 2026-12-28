@@ -4,7 +4,7 @@
 
 AWF records a canonical, append-only JSONL transcript of every agent step execution. Each run produces a single file containing all user messages, assistant responses, tool calls, and tool results in chronological order.
 
-- Automatic — no configuration required; enabled for `awf run` and `awf resume` executions
+- Automatic — no configuration required; enabled for `awf run`, `awf resume`, and executions started by `awf serve`
 - Provider-agnostic — normalises Claude, Gemini, Codex, Copilot, and OpenAI-compatible output into a unified schema
 - Replayable — one file per run ID; reader replays events in order
 - Nested — `call_workflow` sub-executions append to the same transcript file
@@ -147,7 +147,7 @@ The transcript system follows hexagonal architecture:
 - **Domain**: `ContentBlock` union type (`internal/domain/transcript/content.go`); `Event` envelope (`internal/domain/transcript/event.go`)
 - **Port**: `Recorder` interface (`Emit` / `Close`); `AgentOutputNormalizer` for provider translation
 - **Infrastructure**: `JSONLRecorder` writes atomic-append JSONL per run; `FanoutRecorder` multiplexes to N backends; `Reader` replays events
-- **Wiring**: CLI `run.go` constructs recorder via `BuildTranscriptRecorder`; injected into `ExecutionService`, tool proxy, and sub-workflow executor
+- **Wiring**: shared CLI execution setup constructs the recorder; inject it into `ExecutionService`, tool proxy, and sub-workflow executor for run, resume, and served executions
 
 Provider normalisers translate raw CLI output (Claude, Gemini, Codex, Copilot, OpenAI-compatible JSONL envelopes) into `ContentBlock` slices before writing.
 
@@ -165,3 +165,25 @@ The transcript and audit trail serve different purposes:
 See [Audit Trail Reference](audit-trail.md) for workflow-level execution history.
 
 Resumed attempts use the same transcript setup as new runs and write their own attempt file keyed by the new run ID. Join the transcript's run ID to history, then use the audit/event/span correlation tuple to relate the attempt to its workflow lineage and resume parent. Nested workflows continue to append to the active attempt's transcript according to the existing transcript rules.
+
+## Concurrent served runs
+
+Each HTTP-served execution records to the transcript for its own run ID. Conversation input, tool results, nested workflow events, response data, and transcript writes must not cross request boundaries, even when pack workflows overlap. A child workflow appends to its caller's active attempt transcript; it does not switch to another served execution's recorder.
+
+```yaml
+name: served-isolation
+inputs:
+  - name: request_id
+    type: string
+states:
+  initial: work
+  work:
+    type: step
+    command: printf '%s\n' "{{.inputs.request_id}}"
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+Start multiple requests with different `request_id` values, then inspect each transcript by the execution ID returned from the API. Never merge files by start time or assume adjacent SSE streams share transcript state.

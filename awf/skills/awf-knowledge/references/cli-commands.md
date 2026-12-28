@@ -266,6 +266,8 @@ awf run review --input path=main.go
 
 Read [Validation - Execution Preflight](validation.md#execution-preflight) for the check boundary and side-effect guarantees.
 
+`run`, `resume`, and `serve` use the same execution dependency wiring. Root-injected setup options, roles, MCP proxy bindings, pack resolution, plugins, events, and transcripts are therefore available consistently across local, resumed, and HTTP-served executions. Served requests keep independent state and response resources; setup cleanup is safe on both normal and failed initialization. See [CLI Execution Wiring](execution-wiring.md).
+
 ### Workflow Help
 
 ```bash
@@ -1091,6 +1093,8 @@ On SIGINT or SIGTERM, the server cancels active executions and waits up to 5 sec
 `awf serve` does not load agent aliases. Use `awf run` or `awf resume` when workflows depend on aliases.
 
 Pack workflows started through the API retain their pack context during execution. Their `call_workflow` states can use bare same-pack names or explicit `<pack>/<workflow>` names, and pack-aware `{{.awf.prompts_dir}}` and `{{.awf.scripts_dir}}` resolution remains active. See [HTTP REST API - Pack context for API runs](api.md#pack-context-for-api-runs).
+
+Each concurrent served execution has its own conversation/session state, workflow state, response data, and transcript recorder. Do not treat server-level mutable state as request-scoped. See [CLI Execution Wiring](execution-wiring.md#concurrent-served-runs) and [Agent Exchange Transcript](transcript.md#concurrent-served-runs).
 
 Swagger UI and auto-generated OpenAPI 3.1 spec available at `/docs`.
 

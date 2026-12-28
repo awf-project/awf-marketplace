@@ -11,7 +11,7 @@ The `EventBus` runs in-process inside the AWF host. It:
 
 Plugins that do not declare the `events` capability receive no events and require no code changes — `BasePlugin` provides a no-op `HandleEvent` default.
 
-The host loads event-capable plugins for `awf run` and `awf resume`. Subscribers therefore receive lifecycle events emitted during a resumed attempt, including events after the resume point. `awf validate` starts plugins for validation and validator RPCs, but does not execute workflow steps or emit execution lifecycle events.
+The host loads event-capable plugins through the shared execution wiring for `awf run`, `awf resume`, and executions started by `awf serve`. Subscribers therefore receive lifecycle events from fresh, resumed, and HTTP-served attempts. `awf validate` starts plugins for validation and validator RPCs, but does not execute workflow steps or emit execution lifecycle events.
 
 ## Delivery and Shutdown Semantics
 
@@ -21,7 +21,7 @@ Treat event delivery as asynchronous and best-effort, not as a transaction bound
 - Delivery preserves the values from the publish context but ignores its cancellation. Events already published continue delivery after the workflow run ends or its context is canceled.
 - Each gRPC delivery has its own 5-second handler timeout. A delivery error is logged with the plugin name, event type, and error; it does not fail the workflow.
 - Unsubscribing first drains events still queued for the plugin. The drain waits at most 5 seconds. If the bound expires, AWF logs `events discarded at unsubscribe` with the number of remaining events.
-- A plugin backlog can extend `awf run` or `awf resume` shutdown by up to the flush bound. Cancellation (including Ctrl-C) does not cancel already queued deliveries, subject to the per-event timeout and flush bound.
+- A plugin backlog can extend `awf run`, `awf resume`, or `awf serve` shutdown by up to the flush bound. Cancellation (including Ctrl-C or server shutdown) does not cancel already queued deliveries, subject to the per-event timeout and flush bound.
 
 Do not promise that a subscriber receives every event. Account for buffer overflow, delivery errors, handler timeouts, and the unsubscribe flush limit. The current event protocol has no `event.dropped` notification for plugins.
 
