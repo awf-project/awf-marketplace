@@ -348,7 +348,7 @@ Each resume allocates and saves a new attempt with a cleared exit code. The pred
 
 Resume starts the enabled plugin system before preflight and shuts it down on every exit path. Plugin-provided operations, custom step types, validators, and event subscriptions are therefore available during the resumed run. A plugin that fails to start fails the command with `failed to initialize plugins`; `resume` has no `--skip-plugins` flag.
 
-Resume shares run execution setup and result handling: configure OTLP tracing with the same flags or project/environment settings, including `--otel-profile`, use the same output modes, and retain structured step results. Resume-created audit records, transcripts, plugin events, and spans carry the new attempt's correlation tuple; cleanup runs on success, failure, and setup errors.
+Resume shares run execution setup and result handling: configure OTLP tracing with the same flags or project/environment settings, including `--otel-profile`, use the same output modes, resolve the same roles and tool policies, and retain structured step results. Resume-created audit records, transcripts, plugin events, and spans carry the new attempt's correlation tuple; cleanup runs on success, failure, cancellation, and setup errors. See [MCP proxy - Execution scoping](mcp-proxy.md#execution-scoping).
 
 Resume preserves the saved timeout presence and cancellation semantics. An input override that changes a timeout is validated before execution and does not mutate the saved execution when preflight fails.
 
@@ -1088,7 +1088,7 @@ awf serve --host 0.0.0.0 --port 8080
 
 On SIGINT or SIGTERM, the server cancels active executions and waits up to 5 seconds for them to record terminal history. Executions that do not finish within the bound are persisted as failed with reason `server shut down before the execution finished`. See [HTTP REST API - Shutdown and history persistence](api.md#shutdown-and-history-persistence).
 
-`awf serve` does not load agent aliases. Use `awf run` or `awf resume` when workflows depend on aliases.
+`awf serve` uses the shared execution setup: it loads agent aliases and roles and applies each workflow's MCP/tool policy to the individual HTTP execution. Use the same workflow configuration with `awf run`, `awf resume`, or `awf serve`.
 
 Pack workflows started through the API retain their pack context during execution. Their `call_workflow` states can use bare same-pack names or explicit `<pack>/<workflow>` names, and pack-aware `{{.awf.prompts_dir}}` and `{{.awf.scripts_dir}}` resolution remains active. See [HTTP REST API - Pack context for API runs](api.md#pack-context-for-api-runs).
 

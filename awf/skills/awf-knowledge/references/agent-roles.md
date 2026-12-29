@@ -90,7 +90,7 @@ Code review focus:
 
 The role body is injected as the agent's system prompt before execution:
 
-- All three execution paths (single-turn, resumable, conversation mode) apply role injection
+- All execution paths (`awf run`, `awf resume`, `awf serve`, single-turn, resumable, and conversation mode) apply role injection
 - For CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot), the system prompt is passed through provider-specific prompt or config handling
 - For OpenCode, AWF inlines the composed `system_prompt` (including a resolved role) into the first message for single-turn and conversation steps; it is not dropped on the first turn
 - For `openai_compatible`, the system prompt is sent as a `system` role message in the conversation
@@ -121,7 +121,7 @@ review:
 
 ## `awf validate` Role Checks
 
-`awf validate` reports errors and warnings for role references:
+`awf validate` reports errors and warnings for role references. Execution preflight repeats role resolution for the effective execution, so `run`, `resume`, and HTTP-served runs fail before provider invocation when a role is missing:
 
 | Severity | Condition | Message |
 |----------|-----------|---------|
@@ -151,6 +151,23 @@ Missing roles report `USER.INPUT.MISSING_ROLE` (exit code 1):
 ```bash
 $ awf run my-workflow
 Error [USER.INPUT.MISSING_ROLE]: role "go-senior" not found
+```
+
+The error remains structured through YAML loading and includes the step and role name. Fix the discovery path before retrying; do not rely on a provider fallback:
+
+```bash
+AWF_ROLES_PATH=/opt/shared/awf-roles awf serve --port 2511
+```
+
+The same role resolution applies to an HTTP request sent to that server:
+
+```yaml
+review:
+  type: agent
+  provider: claude
+  role: go-senior
+  prompt: "Review the submitted change."
+  on_success: done
 ```
 
 ## Conversation Mode

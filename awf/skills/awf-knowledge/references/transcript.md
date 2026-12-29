@@ -9,6 +9,32 @@ AWF records a canonical, append-only JSONL transcript of every agent step execut
 - Replayable — one file per run ID; reader replays events in order
 - Nested — `call_workflow` sub-executions append to the same transcript file
 
+### Conversation turns and tool calls
+
+Conversation and resumable agent calls pass the same execution recorder through every turn. Tool calls are therefore retained in chronological order with their matching results; a later turn does not replace or detach the earlier turn's records.
+
+```yaml
+chat:
+  type: agent
+  provider: openai_compatible
+  mode: conversation
+  prompt: "Start the review."
+  conversation: {}
+  mcp_proxy:
+    enabled: true
+    allowed_tools: [read, grep]
+  on_success: done
+```
+
+Inspect all turns, including tool calls made after an HTTP `/respond` request:
+
+```bash
+jq 'select(.role == "assistant" or .role == "tool") | {role, content}' \
+  storage/transcripts/<run-id>.jsonl
+```
+
+The recorder belongs to the execution, not the shared HTTP server. Cancellation closes the recorder and tool proxy during execution cleanup; the run status preserves cancellation rather than being replaced by a generic cleanup error.
+
 ## File Location
 
 ```

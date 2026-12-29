@@ -65,6 +65,39 @@ mcp_proxy:
 | `plugin_bindings[].plugin` | string | Plugin ID (must be installed and enabled) |
 | `plugin_bindings[].tools` | list of strings | Tool names from that plugin to expose |
 
+### Execution scoping
+
+Bind MCP routing to the execution-local provider for the full agent call. The same rule applies to fresh runs, resumes, HTTP-served runs, ordinary agent steps, and resumable/conversation calls:
+
+- Create the router decoration from the effective `mcp_proxy` policy for that execution.
+- Root builtin file tools at the configured execution directory; do not expose a process-global working directory.
+- Keep the provider, router, tool policy, and cleanup handle private to the execution.
+- Record tool calls and results through the execution recorder on every conversation turn.
+- Release router and proxy resources on success, provider error, cancellation, and setup failure.
+
+Concurrent HTTP executions therefore cannot route through one another's providers or inherit one another's allowlists.
+
+```yaml
+name: isolated-http-tools
+states:
+  initial: inspect
+  inspect:
+    type: agent
+    provider: openai_compatible
+    dir: ./workspace
+    prompt: "Inspect the files in the execution workspace."
+    mcp_proxy:
+      enabled: true
+      intercept_builtins: true
+      allowed_tools: [read, glob]
+    on_success: done
+  done:
+    type: terminal
+    status: success
+```
+
+When two clients start this workflow through `awf serve`, each execution gets an independent `read`/`glob` router rooted at the configured execution directory. Do not configure a process-global provider router to share state between requests.
+
 ### Provider Support
 
 | Provider | MCP Proxy Support |
@@ -86,12 +119,29 @@ mcp_proxy:
 - Plugin disabled → error
 - Tool name not found in plugin → error
 - `enabled: false` with non-empty config → warning
+- Unknown `mcp_proxy` fields → structured configuration error naming the field and its step
 
 Validate with plugins enabled when a proxy binding depends on an external operation. `--skip-plugins` prevents external discovery, so the same binding is reported as unknown. The command cleans up initialized plugin processes on success and failure; read-only commands do not start them.
 
 ```bash
 awf validate my-workflow
 # Validates mcp_proxy stanzas in all steps
+```
+
+Use the exact field names. An unknown field fails validation instead of being silently ignored:
+
+```yaml
+inspect:
+  type: agent
+  provider: claude
+  prompt: "Inspect the repository."
+  mcp_proxy:
+    enabled: true
+    allowed_tool: [read] # invalid: use allowed_tools
+```
+
+```text
+validation error: mcp_proxy in step "inspect": unknown field "allowed_tool"
 ```
 
 Test fixtures available in `tests/fixtures/mcp_proxy/` for valid and invalid configurations.
@@ -242,4 +292,4 @@ AWF MCP Proxy Server (internal/infrastructure/mcp)
             └── External plugin binary
 ```
 
-The proxy spawns as a subprocess during agent step execution and terminates when the step completes. Each step that enables `mcp_proxy` gets its own isolated proxy instance with its own allowed-tool allowlist.
+The proxy spawns as a subprocess during agent step execution and terminates when the step completes. Each execution that enables `mcp_proxy` gets its own isolated proxy instance, provider binding, root sandbox, allowlist, recorder, and cleanup lifecycle. A cancellation or setup error also closes the execution-local proxy before the execution reports its final status.
