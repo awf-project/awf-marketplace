@@ -238,6 +238,10 @@ Validate notification operations before execution. For example, an invalid backe
 
 The standalone `tracker` plugin exposes six canonical issue-tracking operations and delegates them to an installed, enabled adapter such as `tracker-jira` or `tracker-linear`. It selects the adapter from plugin configuration unless an operation supplies `inputs.backend`. See the [Tracker Reference](tracker.md) for installation, configuration, schemas, and workflow examples.
 
+## Standalone Eval Plugin
+
+The standalone `eval` plugin checks workflow output locally or asks an AWF-authorized, tool-free model to evaluate it. It provides eight `eval.*` operations and a non-blocking validator for agent-step evaluation criteria. Install and enable it before validation or execution. See the [Eval Plugin Reference](eval.md) for installation, authorization, operation contracts, and workflow examples.
+
 ## External RPC Plugins
 
 Plugins extend AWF with custom operations via gRPC (HashiCorp go-plugin). Each plugin runs as an isolated subprocess; the host connects via a Unix socket negotiated at startup.
