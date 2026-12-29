@@ -47,6 +47,7 @@ the extension directories from its own startup. See [extensions](references/exte
 | Need to diagnose an LSP startup failure? | Inspect the structured `outcome` from the failed operation: use `server_crashed`, `server_timeout`, or `server_transport_error` as reported. The handshake deadline also covers the final initialization write; do not reinterpret a deadline failure as a generic transport error. See [semantic tools](references/semantic-tools.md). |
 | Do LSP calls share a server process? | Reuse is keyed by language and a verified project root. Cargo, Go, TypeScript, and JavaScript/package workspace membership must prove ownership; unrelated projects stay isolated. Sessions are leased for active work, evicted when dead or idle, and shut down with their descendant processes. See [LSP sessions](references/lsp-sessions.md). |
 | Need to understand ignored directories or LSP watched-file notifications? | Treat the indexed workspace as the watcher boundary: ignored subtrees receive no native directory watches, and moves or ignore-rule changes reconcile watches and index membership. LSP watched-file registrations are matched against indexed create/change/delete events and forwarded to active sessions. See [watcher and LSP events](references/watcher-events.md). |
+| Need subscribers to resume after a daemon restart? | Use the persistent workspace event journal: register a stable subscriber, replay by cursor, acknowledge only delivered events, and recover explicitly from typed history gaps. Configure bounded retention under `[workspace_events]`. See [workspace event replay](references/workspace-event-replay.md). |
 | What did we learn or decide on this task? | Use `tower_memory_context_for_task` with a focused query and relevant branch or path filters. Request a small page, then call `tower_memory_get` for the selected IDs. |
 | How do I persist or inspect project-scoped agent memory? | Use the `tower_memory_*` tools; the precedence-selected `agent_memory` manifest must declare `agent_memory_storage`, and a local same-name override keeps the project namespace. Search/context calls return compact hits, so retrieve selected records with `tower_memory_get`. See [agent memory](references/agent-memory.md). |
 | Why is an agent-memory tool unavailable? | Inspect the application error: `-32008` reports `not_declared`, `not_permitted`, or `workspace_identity_unavailable`. The extension is not spawned for these storage failures, and the error does not count toward quarantine. See [agent memory](references/agent-memory.md). |
@@ -70,8 +71,10 @@ every connected client. See [extension reload](references/extension-reload.md).
 
 Treat workspace reconciliation and extension catch-up as readiness barriers: wait for the
 daemon/capability readiness state before issuing dependent requests, and retry after a startup
-failure. Repaired and buffered files are delivered in order to eager event subscribers during
-catch-up; lazy event subscribers cannot receive historical events. See [configuration and startup](references/configuration-and-startup.md)
+failure. Repaired and buffered files are recorded and delivered in order to eager event subscribers
+during catch-up; use the persistent journal for restart recovery. Lazy event subscribers still
+cannot subscribe. See [configuration and startup](references/configuration-and-startup.md) and
+[workspace event replay](references/workspace-event-replay.md)
 for phases, socket-path fallback, failure handling, and diagnostics.
 
 Operation budgets are opt-in. An absent budget means no finite Tower deadline for sidecar calls,
@@ -121,6 +124,7 @@ Read only the reference needed:
 - Canonical configuration, initialization, reconciliation, and watcher catch-up: [configuration and startup](references/configuration-and-startup.md).
 - Root `AGENTS.md`/`CLAUDE.md` guidance synchronization, marker safety, and recovery: [instruction synchronization](references/instruction-synchronization.md).
 - Directory watch filtering, live scope changes, and LSP watched-file forwarding: [watcher and LSP events](references/watcher-events.md).
+- Persistent workspace event recording, cursor replay, acknowledgement, history gaps, and retention: [workspace event replay](references/workspace-event-replay.md).
 - Configured dependency roots, scoped search, confinement, limits, and locators: [dependency search](references/dependency-search.md).
 - Trusted external-project discovery and read-only query routing: [project queries](references/project-queries.md).
 - Optional allowlisted command execution, workspace containment, output limits, and result errors: [shell commands](references/shell-commands.md).

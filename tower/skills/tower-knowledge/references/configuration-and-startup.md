@@ -232,6 +232,21 @@ eligible chunks. Changing the model, vector dimensions, endpoint, or chunking se
 cannot publish mixed embedding spaces and may require a full reindex. See [semantic retrieval](semantic-retrieval.md)
 for the workflow and tool contract.
 
+Workspace change history is configured under `[workspace_events]`:
+
+```toml
+[workspace_events]
+max_retained_events = 10000
+max_subscribers = 256
+subscriber_inactivity_secs = 2592000
+```
+
+These defaults retain up to 10,000 ordered event records, 256 subscriber checkpoints, and expire
+inactive checkpoints after 30 days. Values must be positive and representable; unknown keys,
+zero, and overflow values fail startup. Event retention and subscriber-checkpoint retention are
+independent. See [workspace event replay](workspace-event-replay.md) for the cursor contract and
+history-gap recovery.
+
 ## Lint command deadlines
 
 Configure a per-language command deadline under `[lint.<language>]`:
@@ -386,8 +401,9 @@ until the relevant barrier succeeds.
 
 A watcher channel, storage, sidecar, or catch-up failure is typed and blocks the affected
 capability. Preserve the active daemon where possible, clean up failed startup ownership, and
-retry recovery rather than serving a partially converged index. Historical events are not
-available to lazy subscribers; make event-consuming extensions eager.
+retry recovery rather than serving a partially converged index. The persistent workspace event
+journal can replay committed changes after a restart, but it does not make lazy extension
+subscriptions valid; make event-consuming extensions eager.
 
 ## Socket ownership and diagnostics
 
@@ -419,7 +435,8 @@ startup phase, capability state, failure code, and generation from the installed
 do not assume that transport success means sidecar readiness. Startup instrumentation is intended
 to make slow extension initialization, failed catch-up, cancellation, and cleanup observable.
 
-Lazy extensions cannot subscribe to file events: Tower does not replay historical events.
-See [extensions](extensions.md) for activation and delivery rules and [setup](setup.md)
+Lazy extensions cannot subscribe to file events. Persistent workspace replay is an explicit
+subscriber workflow, not an implicit lazy-extension subscription.
+See [extensions](extensions.md) for activation and delivery rules, [workspace event replay](workspace-event-replay.md) for recovery, and [setup](setup.md)
 for workspace resolution and daemon lifecycle. See [watcher and LSP events](watcher-events.md)
 for directory-level filtering and watched-file forwarding.
