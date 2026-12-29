@@ -12,15 +12,9 @@ Transport success can contain per-file failures or unsupported results.
 LSP tools route by file extension to configured language servers; inspect `supported`/`outcome`
 before assuming navigation, diagnostics, or rename succeeded.
 
-Daemon startup is staged. It publishes a client connection promptly, then prepares the workspace,
-reconciles persisted state, starts extensions, and catches up extensions that depend on historical
-events before publishing their gated capabilities. Tools from registered extensions with no
-catch-up dependency may be discoverable immediately; discovery still does not prove that a gated
-capability is ready. Inspect readiness and wait or retry before calling dependent tools. A failed
-preparation or catch-up keeps the affected capability unavailable and is retried through normal
-startup/recovery.
-When `tower mcp` spawns the daemon, it forwards `--extensions-dir`; an already-running daemon keeps
-the extension directories from its own startup. See [extensions](references/extensions.md).
+Wait for capability readiness after daemon startup, workspace reconciliation or
+extension catch-up. Retry dependent calls after recovery. Discovery alone cannot
+confirm readiness. Coordinate daemon restarts with all connected clients.
 
 ## Choose a lookup
 
@@ -30,63 +24,26 @@ the extension directories from its own startup. See [extensions](references/exte
 | Need search results from configured dependency roots? | Configure `[dependencies]`, then pass an explicit `scope` with `dependencies: true` to `tower_search_text` or `tower_find_file`. Treat dependency locators as read-only. See [dependency search](references/dependency-search.md). |
 | Need read-only information from another configured workspace? | Use `tower_list_projects`, then `tower_query_project` with exactly one project selector and a classified read-only native tool. See [project queries](references/project-queries.md). |
 | Need a bounded host command? | Use `tower_run_command` only when the workspace explicitly enables `[shell]`; select a named allowlisted command and a workspace-contained `cwd`. See [shell commands](references/shell-commands.md). |
-| Need Rust formatting to match `cargo fmt`? | Use the seeded `rustfmt` formatter with `--edition`, `{rust_edition}`; Tower resolves the placeholder from Cargo metadata and falls back to edition 2015 outside a package. See [configuration and startup](references/configuration-and-startup.md). |
-| Need machine-wide defaults for multiple workspaces? | Put defaults in `$XDG_CONFIG_HOME/tower/config.toml` (or `~/.config/tower/config.toml`); the workspace `.tower/config.toml` overrides them. See [configuration and startup](references/configuration-and-startup.md). |
-| Need machine-wide ignore rules for every workspace? | Put patterns in `$XDG_CONFIG_HOME/tower/.towerignore`; Tower falls back to `~/.config/tower/.towerignore` when `XDG_CONFIG_HOME` is unset, empty, or relative. Workspace and nested `.towerignore` files override the user layer, including `!` negation. See [configuration and startup](references/configuration-and-startup.md). |
-| Need to create or refresh Tower guidance in agent instructions? | Run `tower init` for scaffolding plus synchronization, or `tower init --sync-instructions` for guidance only. `tower init` preserves a regular existing `.towerignore`, creates a missing config, notes preserved files, and exits 0; a non-regular `.towerignore` is an initialization error. The command updates only Tower's marked block in root `AGENTS.md`/`CLAUDE.md`; see [instruction synchronization](references/instruction-synchronization.md). |
+| Configure shared defaults or ignore rules? | Check XDG defaults and workspace overrides in the configuration reference. |
+| Refresh agent instructions? | Use `tower init --sync-instructions` for guidance only or `tower init` for scaffolding too. |
 | Where is this symbol defined or referenced? | For languages supported by Tower in this workspace, search by name with `tower_ast_search_symbols` and read the declaration with `tower_ast_read_symbol`. With a known position, use the configured LSP for definitions and references. |
 | Need to move a workspace file or directory? | Use `tower_rename_path` with `dry_run:true` first. Choose `semantic_policy:none`, `best_effort`, or `required`; pass file hashes for CAS protection. See [path rename](references/path-rename.md). |
 | How are a type's parents or children related? | Use `tower_lsp_type_hierarchy` with a configured LSP. Set `direction` to `supertypes`, `subtypes`, or `both`; inspect `supported` and treat external locations as read-only. See [type hierarchy](references/type-hierarchy.md). |
-| Need to author or test a native extension? | Depend on the public `extension_sdk` and canonical protocol re-exports; implement the plugin lifecycle, declare host capabilities, and use the in-memory host plus shared contract tests. Assert capability-denied errors and host-call behavior. See [extension SDK](references/extension-sdk.md). |
-| Need a process-backed test fixture? | Have a child process write executable scripts, wait for that writer to exit, then spawn the script. Do not write a fixture in the test process and immediately execute it; a sibling test can leave the file open and cause `ETXTBSY`. See [extension SDK](references/extension-sdk.md). |
-| Where does the code implement this behavior? | If semantic retrieval is configured, use `tower_semantic_search` with a short description and a result limit, or `tower_semantic_context_for_task` with a token budget. For long multi-step tasks, context retrieval splits the task into bounded sub-queries and promotes named symbols and paths. Follow ranked hits into source. Use `tower_semantic_related_files` to expand from a known file. If semantic retrieval is unavailable, search for domain terms with text tools. See [semantic retrieval](references/semantic-retrieval.md). |
-| Need to configure operation budgets or interpret timeout faults? | Omit timeout fields for unlimited Tower-controlled execution; set a positive integer only where a budget is needed. Inspect structured timeout metadata (`operation`, `layer`, `budget_ms`) rather than treating an expected timeout as an MCP transport failure. See [configuration and startup](references/configuration-and-startup.md) and [extensions](references/extensions.md). |
-| Do equivalent workspace paths need to share a daemon? | Resolve the workspace to its canonical root before choosing the socket; this applies to both the normal `.tower/daemon.sock` path and the long-path runtime fallback. See [configuration and startup](references/configuration-and-startup.md). |
-| Need LSP navigation after an edit? | Call the LSP tool with a workspace-relative path. Tower preserves nested project roots and configured executable invocation names for server startup, while applying workspace and nested `.towerignore` policy to returned locations. Inspect `supported` and structured `outcome`, especially `workspace_policy_error`; unreadable exclusion rules are explicit failures, not silent omissions. See [semantic tools](references/semantic-tools.md). |
-| Need LSP diagnostics after an edit? | Call `tower_lsp_diagnostics`; configure `[extensions].request_timeout_secs` only when a finite LSP budget is wanted. Inspect `supported` and structured `outcome`, especially `server_timeout`. Tower selects push or pull diagnostics from server capabilities and keeps timed-out sessions reusable. See [configuration and startup](references/configuration-and-startup.md) and [semantic tools](references/semantic-tools.md). |
-| Need to diagnose an LSP startup failure? | Inspect the structured `outcome` from the failed operation: use `server_crashed`, `server_timeout`, or `server_transport_error` as reported. The handshake deadline also covers the final initialization write; do not reinterpret a deadline failure as a generic transport error. See [semantic tools](references/semantic-tools.md). |
-| Do LSP calls share a server process? | Reuse is keyed by language and a verified project root. Cargo, Go, TypeScript, and JavaScript/package workspace membership must prove ownership; unrelated projects stay isolated. Sessions are leased for active work, evicted when dead or idle, and shut down with their descendant processes. See [LSP sessions](references/lsp-sessions.md). |
-| Need to understand ignored directories or LSP watched-file notifications? | Treat the indexed workspace as the watcher boundary: ignored subtrees receive no native directory watches, and moves or ignore-rule changes reconcile watches and index membership. LSP watched-file registrations are matched against indexed create/change/delete events and forwarded to active sessions. See [watcher and LSP events](references/watcher-events.md). |
-| Need subscribers to resume after a daemon restart? | Use the persistent workspace event journal: register a stable subscriber, replay by cursor, acknowledge only delivered events, and recover explicitly from typed history gaps. Configure bounded retention under `[workspace_events]`. See [workspace event replay](references/workspace-event-replay.md). |
+| Where is this behavior implemented? | Use `tower_semantic_search` for intent or `tower_semantic_context_for_task` for bounded context. Inspect source and expand with `tower_semantic_related_files`. Fall back to text search when unavailable. |
+| Diagnose LSP failures? | Check language routing, workspace root, session reuse and structured outcomes before retrying. |
+| Resume event processing? | Replay the persistent workspace journal from the last acknowledged cursor. |
 | What did we learn or decide on this task? | Use `tower_memory_context_for_task` with a focused query and relevant branch or path filters. Request a small page, then call `tower_memory_get` for the selected IDs. |
-| How do I persist or inspect project-scoped agent memory? | Use the `tower_memory_*` tools; the precedence-selected `agent_memory` manifest must declare `agent_memory_storage`, and a local same-name override keeps the project namespace. Search/context calls return compact hits, so retrieve selected records with `tower_memory_get`. See [agent memory](references/agent-memory.md). |
-| Why is an agent-memory tool unavailable? | Inspect the application error: `-32008` reports `not_declared`, `not_permitted`, or `workspace_identity_unavailable`. The extension is not spawned for these storage failures, and the error does not count toward quarantine. See [agent memory](references/agent-memory.md). |
 | Need to delete a declaration and account for references? | Use `tower_safe_delete_symbol` with `dry_run:true`; apply only a `previewed` complete plan. See [safe delete](references/safe-delete.md). |
-| Need to install or configure sidecars? | Use `make install-extensions` for local installs, `GLOBAL=1` for the XDG global scope, or `EXT_DEST=<dir>` for an explicit destination. Then use canonical `[extensions]` tables; see [extensions](references/extensions.md) and [configuration and startup](references/configuration-and-startup.md). |
-| Need to replace a running sidecar without restarting the daemon? | Declare `reload = "stateless"`, configure all `[extensions.reload]` bounds, then call `tower_extension_reload` with the manifest name. Inspect `outcome`, `reason`, and generation/build fields; failed preparation never displaces the active generation. See [extension reload](references/extension-reload.md). |
-| Need to develop an extension outside the Tower checkout? | Run `tower extension new`, build, `tower extension check`, then `tower extension link ... --workspace-dir ...`; restart the workspace daemon after linking. See [external extension development](references/extension-development.md). |
-| Why is a tool listed, renamed, or missing from MCP? | Treat `tools/list` and instruction guidance as one deterministic public projection: native tools win collisions, only eligible extension tools appear, internal fences are hidden, malformed schemas become `{}`, and output is sorted by public name. See [MCP public-tool catalog](references/mcp-public-tool-catalog.md). |
 
-For local extension development, use `tower extension watch` only when the source,
-artifact, and watch inputs are inside the workspace. It validates a staged artifact
-before activation and requires the workspace policy for automatic daemon restart; see
-[extension watch](references/extension-watch.md).
+## Operational constraints
 
-After installing or replacing an extension, restart the shared daemon and reconnect the
-client before expecting a new binary or manifest to load. For a running reload, use the
-explicit MCP control only for a reloadable extension; it preserves the active generation
-until the replacement is ready. `make install-extensions` updates extensions only; update
-the Tower server separately. Coordinate `tower shutdown` because it stops the daemon for
-every connected client. See [extension reload](references/extension-reload.md).
+- Configure positive operation budgets explicitly when needed. Shell commands have separate timeout and output limits.
+- Inspect project memory permissions and workspace identity before diagnosing extension failure.
+- Use `make install-extensions` for local sidecars. Install the server separately. Restart and reconnect after replacement unless using supported live reload.
+- Use `tower extension watch` only for workspace-contained sources, artifacts and inputs. Check the workspace restart policy first.
+- Check the daemon's startup directories and public tool catalog when a sidecar tool is missing. Passing `--extensions-dir` to a new client cannot change an existing daemon.
 
-Treat workspace reconciliation and extension catch-up as readiness barriers: wait for the
-daemon/capability readiness state before issuing dependent requests, and retry after a startup
-failure. Repaired and buffered files are recorded and delivered in order to eager event subscribers
-during catch-up; use the persistent journal for restart recovery. Lazy event subscribers still
-cannot subscribe. See [configuration and startup](references/configuration-and-startup.md) and
-[workspace event replay](references/workspace-event-replay.md)
-for phases, socket-path fallback, failure handling, and diagnostics.
-
-Operation budgets are opt-in. An absent budget means no finite Tower deadline for sidecar calls,
-events, formatter jobs, lint commands, LSP work, or debug/rr operations. A configured timeout is
-validated as a positive representable value, applied to the owning operation, and reported with
-structured fault metadata. MCP cancellation is propagated into active extension calls; cancelled
-children are reaped and can be restarted without adding a quarantine strike. See [extensions](references/extensions.md)
-and the operation-timeout migration in [configuration and startup](references/configuration-and-startup.md).
-
-Shell execution is a separate opt-in policy: its timeout and output limits are bounded defaults,
-the tool is absent unless the policy and allowlist are valid, and cancellation or timeout cleans
-up the complete process tree. See [shell commands](references/shell-commands.md).
+## Project memory
 
 Before the final reply of a substantive turn, use `tower_memory_remember` when
 writes are available and permitted. Choose the type that fits the outcome.
@@ -105,6 +62,8 @@ known paths or branch in `record.provenance`. Use the hook's key for each type
 when supplied. Retry the identical record with the same key and check `durable`
 for each write. Skip routine exchanges and outcomes already captured.
 When ZPM is also available, use it for facts and relationships that need logical queries.
+
+## Setup and development
 
 When a concrete task would benefit from an unavailable or unconfigured Tower capability,
 briefly explain the benefit and prerequisite. For project setup reviews or a broader

@@ -32,11 +32,13 @@ states:
     type: step
     description: Ensure working directory is on main branch and up-to-date with origin
     command: |
+      changes=$(git status --porcelain) || exit 1
+      if [ -n "$changes" ]; then echo "Expected a clean working tree" >&2; exit 1; fi
       git checkout main && \
       git fetch origin main && \
       git merge --ff-only origin/main
     on_success: resolve_skill
-    on_failure: {message: "Must be on main branch and up-to-date with origin/main"}
+    on_failure: {message: "Expected a clean working tree and fast-forward to origin/main"}
 
   resolve_skill:
     type: step
@@ -60,15 +62,8 @@ states:
     type: step
     description: Read current plugin version and increment patch
     script_file: "{{.awf.scripts_dir}}/bump-version.sh"
-    on_success: update_marketplace_version
-    on_failure: {message: "Failed to read or bump version for skill {{.states.resolve_skill.Output}}"}
-
-  update_marketplace_version:
-    type: step
-    description: Update plugin version in Claude marketplace and Codex manifest
-    script_file: "{{.awf.scripts_dir}}/update-marketplace.sh"
     on_success: create_branch
-    on_failure: {message: "Failed to update Claude/Codex JSON for {{.states.resolve_skill.Output}} to {{.states.read_and_bump_version.Output}}"}
+    on_failure: {message: "Failed to read or bump version for skill {{.states.resolve_skill.Output}}"}
 
   create_branch:
     type: step
@@ -82,14 +77,47 @@ states:
     type: agent
     description: Execute skill update
     provider: codex
+    skills:
+      - claude-architect
     prompt_file: "{{.awf.prompts_dir}}/skill-updater.md"
     options:
-      model: gpt-5.6-luna
+      model: gpt-6-luna
       allowedTools: "Read,Grep,Glob,Edit,Write,Bash,Task"
       dangerously_skip_permissions: true
     timeout: 600
-    on_success: commit_and_pr
+    on_success: check_changes
     on_failure: {message: "Agent failed to update {{.states.resolve_skill.Output}} skill documentation"}
+
+  check_changes:
+    type: step
+    description: Include new references and staged edits before writing versions
+    command: |
+      changes=$(git status --porcelain --untracked-files=all -- "{{.states.resolve_skill.Output}}/skills/") || exit 1
+      if [ -n "$changes" ]; then printf changed; else printf unchanged; fi
+    transitions:
+      - when: "states.check_changes.ExitCode == 0 and states.check_changes.Output == 'changed'"
+        goto: update_marketplace_version
+      - when: "states.check_changes.ExitCode == 0 and states.check_changes.Output == 'unchanged'"
+        goto: skip_update
+    on_failure: {message: "Failed to inspect skill changes"}
+
+  skip_update:
+    type: step
+    command: git checkout main
+    on_success: unchanged
+    on_failure: {message: "Failed to checkout main after no-op"}
+
+  unchanged:
+    type: terminal
+    status: success
+    message: "No documentation change needed for {{.states.resolve_skill.Output}}"
+
+  update_marketplace_version:
+    type: step
+    description: Update plugin version in Claude marketplace and Codex manifest
+    script_file: "{{.awf.scripts_dir}}/update-marketplace.sh"
+    on_success: commit_and_pr
+    on_failure: {message: "Failed to update Claude/Codex JSON for {{.states.resolve_skill.Output}} to {{.states.read_and_bump_version.Output}}"}
 
   commit_and_pr:
     type: call_workflow

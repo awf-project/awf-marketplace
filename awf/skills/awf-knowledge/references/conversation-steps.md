@@ -327,7 +327,7 @@ states:
 
 `Model` is the provider-reported model for the current conversation invocation. It is empty when the provider does not report one and is omitted from serialized JSON state in that case. AWF persists it for interactive and resumable conversation steps as well as ordinary agent steps, but does not expose it through workflow template interpolation.
 
-`CostUSD` for a conversation step is the aggregate cost of turns executed during the current invocation. A resumed conversation does not inherit cost from historical turns. If the provider reports no price, the template value is `0`; serialized state and events omit `cost_usd`. If the provider explicitly reports zero, serialized state and events include `cost_usd: 0`.
+`CostUSD` for a conversation step is the aggregate cost of turns executed during the current invocation. A resumed conversation does not inherit cost from historical turns. If the provider reports no price, serialized state and events omit `cost_usd`. If the provider explicitly reports zero, serialized state and events include `cost_usd: 0`.
 
 Conversation and resumable agent invocations also project presence-aware detailed token usage onto their `agent.call` span. AWF merges known fields across tool-call turns, preserves explicit zero counts, and marks tokenizer-derived counts as estimated. The detailed record remains telemetry-only; use the compatible state fields above for workflow interpolation. See [Tracing - Agent-call telemetry](tracing.md#agent-call-telemetry).
 

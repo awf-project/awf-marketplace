@@ -70,34 +70,34 @@ awf/
 │   │   │   ├── validation.go    # Input validation
 │   │   │   ├── graph.go         # Graph algorithms: cycle detection, ExecutionOrder(), NextDefaultStep()
 │   │   │   ├── template_validation.go  # Template validation with BFS helpers
-│   │   │   ├── audit_event.go   # AuditEvent model with start/complete constructors (v0.6.7)
-│   │   │   ├── domain_test_helpers_test.go  # Shared test utilities (v0.5.26)
-│   │   │   ├── agent_config_*_test.go       # Agent config tests (split, v0.5.26)
-│   │   │   ├── step_*_test.go               # Step tests by type (v0.5.26)
-│   │   │   └── template_validation_*_test.go  # Template tests by namespace (v0.5.26)
+│   │   │   ├── audit_event.go   # AuditEvent model with start/complete constructors
+│   │   │   ├── domain_test_helpers_test.go  # Shared test utilities
+│   │   │   ├── agent_config_*_test.go       # Agent config tests (split)
+│   │   │   ├── step_*_test.go               # Step tests by type
+│   │   │   └── template_validation_*_test.go  # Template tests by namespace
 │   │   ├── operation/           # Operation interface
-│   │   └── ports/               # Repository, StateStore, Executor, ExpressionValidator (v0.5.33), AuditTrailWriter (v0.6.7)
-│   ├── application/             # Services (depends on ports only, v0.5.34)
+│   │   └── ports/               # Repository, StateStore, Executor, ExpressionValidator, AuditTrailWriter
+│   ├── application/             # Services (depends on ports only)
 │   │   ├── workflow_service.go  # Loading/validation
-│   │   ├── execution_service.go # Execution engine (AgentRegistry interface, v0.5.34)
-│   │   ├── execution_service_*_test.go  # Thematic test files (v0.5.21)
-│   │   ├── execution_service_helpers_test.go  # Step output handling tests (v0.5.29)
+│   │   ├── execution_service.go # Execution engine (AgentRegistry interface)
+│   │   ├── execution_service_*_test.go  # Thematic test files
+│   │   ├── execution_service_helpers_test.go  # Step output handling tests
 │   │   ├── loop_executor.go     # Loop execution engine with memory pruning
-│   │   ├── loop_executor_core_test.go   # Core logic tests (v0.5.27)
-│   │   ├── loop_executor_mocks_test.go  # Shared test doubles (v0.5.27)
-│   │   ├── loop_executor_memory_test.go # Memory pruning and rolling window (v0.5.29)
-│   │   ├── loop_foreach_test.go         # Foreach behavior (v0.5.27)
-│   │   ├── loop_iterations_test.go      # Iteration limits (v0.5.27)
-│   │   ├── loop_while_test.go           # While conditions (v0.5.27)
-│   │   ├── loop_transitions_*_test.go   # Transition scenarios (v0.5.27)
-│   │   ├── loop_pattern_helpers_test.go # Loop pattern detection tests (v0.5.29)
-│   │   ├── memory_monitor.go    # Heap allocation monitoring (v0.5.29)
-│   │   ├── memory_monitor_test.go  # Memory monitoring tests (v0.5.29)
-│   │   ├── output_limiter.go    # Output size limits and truncation (v0.5.29)
-│   │   ├── output_limiter_test.go  # Output limiter tests (v0.5.29)
-│   │   ├── output_streamer.go   # Temp file streaming for large outputs (v0.5.29)
-│   │   ├── output_streamer_test.go  # Output streamer tests (v0.5.29)
-│   │   ├── testutil_harness.go  # ServiceTestHarness fluent builder (v0.5.25)
+│   │   ├── loop_executor_core_test.go   # Core logic tests
+│   │   ├── loop_executor_mocks_test.go  # Shared test doubles
+│   │   ├── loop_executor_memory_test.go # Memory pruning and rolling window
+│   │   ├── loop_foreach_test.go         # Foreach behavior
+│   │   ├── loop_iterations_test.go      # Iteration limits
+│   │   ├── loop_while_test.go           # While conditions
+│   │   ├── loop_transitions_*_test.go   # Transition scenarios
+│   │   ├── loop_pattern_helpers_test.go # Loop pattern detection tests
+│   │   ├── memory_monitor.go    # Heap allocation monitoring
+│   │   ├── memory_monitor_test.go  # Memory monitoring tests
+│   │   ├── output_limiter.go    # Output size limits and truncation
+│   │   ├── output_limiter_test.go  # Output limiter tests
+│   │   ├── output_streamer.go   # Temp file streaming for large outputs
+│   │   ├── output_streamer_test.go  # Output streamer tests
+│   │   ├── testutil_harness.go  # ServiceTestHarness fluent builder
 │   │   ├── testutil_harness_*_test.go  # Harness unit and functional tests
 │   │   ├── conversation_manager.go  # Multi-turn conversation coordination
 │   │   ├── interactive_executor.go  # Step execution with result handlers
@@ -114,7 +114,7 @@ awf/
 │   │   ├── facade_projection.go # Projects domain events onto typed facade events
 │   │   ├── input_bridge.go      # Routes RunRequest to fresh run / resume / dry-run
 │   │   └── error_codes.go       # MapError: domain errors → facade error codes
-│   ├── testutil/                # Test infrastructure (v0.5.22, updated v0.5.32)
+│   ├── testutil/                # Test infrastructure
 │   │   ├── builders.go          # Fluent builders for Workflow, Step, State
 │   │   ├── fixtures.go          # Reusable test fixtures and factories
 │   │   ├── mocks.go             # Thread-safe mocks with sync.RWMutex
@@ -122,22 +122,22 @@ awf/
 │   │   ├── doc.go               # Package documentation and examples
 │   │   └── facadetest/          # Scriptable FakeFacade for interface-layer tests; pre-configure event sequences
 │   ├── infrastructure/          # Adapters
-│   │   ├── repository/yaml.go   # YAML file loader with validator injection (v0.5.33)
-│   │   ├── expression/          # Expression validation adapter (v0.5.33)
+│   │   ├── repository/yaml.go   # YAML file loader with validator injection
+│   │   ├── expression/          # Expression validation adapter
 │   │   │   └── expr_validator.go  # expr-lang implementation of ExpressionValidator port
 │   │   ├── state/json.go        # JSON state store
 │   │   ├── executor/shell.go    # Shell executor
-│   │   ├── store/                # Persistence stores (v0.5.30)
+│   │   ├── store/                # Persistence stores
 │   │   │   ├── sqlite_history_store.go       # SQLite history (WAL mode)
 │   │   │   ├── sqlite_history_store_test.go  # SQLite tests (2,082 lines, 43 tests)
 │   │   │   ├── json_store.go                 # JSON state store
 │   │   │   └── json_store_test.go            # JSON tests (+384 lines, 13 tests)
-│   │   ├── audit/               # Audit trail writer (v0.6.7)
+│   │   ├── audit/               # Audit trail writer
 │   │   │   ├── file_writer.go   # POSIX atomic JSONL append, 4KB truncation, mutex
 │   │   │   └── doc.go           # Package documentation
-│   │   ├── logger/              # Logging utilities (v0.5.24)
-│   │   │   └── masker.go        # Secret masking in logs/errors (TOKEN pattern added v0.6.7)
-│   │   ├── diagram/             # Workflow visualization (v0.5.28)
+│   │   ├── logger/              # Logging utilities
+│   │   │   └── masker.go        # Secret masking in logs/errors (TOKEN pattern)
+│   │   ├── diagram/             # Workflow visualization
 │   │   │   ├── dot_generator.go              # DOT format generation
 │   │   │   ├── diagram_test_helpers_test.go  # Shared test utilities
 │   │   │   ├── dot_generator_core_test.go    # Core DOT generation (33 tests)
@@ -147,7 +147,7 @@ awf/
 │   │   │   ├── generator_nodes_test.go       # Node creation (18 tests)
 │   │   │   └── generator_parallel_test.go    # Parallel diagram gen (24 tests)
 │   │   ├── agents/              # AI provider adapters; CLI providers share Execute/ExecuteConversation via baseCLIProvider
-│   │   │   ├── registry.go      # AgentRegistry implementation (GetAgents method, v0.5.34)
+│   │   │   ├── registry.go      # AgentRegistry implementation (GetAgents method)
 │   │   │   ├── base_cli_provider.go  # Shared orchestration for all CLI providers; per-provider hooks plus env overrides
 │   │   │   ├── claude_provider.go    # Delegates to baseCLIProvider; builds cliProviderHooks with extractTextContent hook
 │   │   │   ├── codex_provider.go     # Delegates to baseCLIProvider; exec --json subcommand via buildExecuteArgs hook
@@ -155,10 +155,10 @@ awf/
 │   │   │   ├── mistral_vibe_provider.go  # Delegates to baseCLIProvider; isolates VIBE_HOME for MCP config injection
 │   │   │   ├── pi_provider.go      # Delegates to baseCLIProvider; pi JSON events, session resume, and option validation
 │   │   │   ├── opencode_provider.go  # Delegates to baseCLIProvider; validateOptions hook nil (accepts all options)
-│   │   │   ├── openai_compatible_provider.go  # Chat Completions API (v0.6.6)
+│   │   │   ├── openai_compatible_provider.go  # Chat Completions API
 │   │   │   └── options.go       # Functional options (WithHTTPClient)
 │   │   ├── acp/                 # ACP server adapters (agent.go, emitter.go, permission.go, renderer.go, event_projector.go)
-│   │   └── plugin/              # Plugin manager, composite provider (v0.5.43)
+│   │   └── plugin/              # Plugin manager, composite provider
 │   │       ├── registry.go      # RPC plugin registry
 │   │       └── composite.go     # CompositeOperationProvider (multiplexes built-in and external providers)
 │   ├── interfaces/api/          # HTTP REST API adapter (Huma v2 + chi v5)
@@ -171,36 +171,36 @@ awf/
 │       │   ├── output.go        # Table output, row builders
 │       │   ├── dry_run_formatter.go  # Dry-run display formatting
 │       │   └── field_formatters_test.go  # Field formatter tests
-│       ├── config.go            # Config loading with AWF_PROMPT_PATH support (v0.5.28)
+│       ├── config.go            # Config loading with AWF_PROMPT_PATH support
 │       ├── list.go              # List command with prompt helpers
 │       ├── list_helpers_test.go # List helper unit tests
-│       ├── cli_test_helpers_test.go  # Shared CLI test utilities (v0.5.28)
-│       ├── migration_coverage_test.go  # Migration notice tests (v0.5.37, 181 lines, 8 tests)
+│       ├── cli_test_helpers_test.go  # Shared CLI test utilities
+│       ├── migration_coverage_test.go  # Migration notice tests
 │       ├── run.go               # Main run command implementation
-│       ├── run_agent_test.go         # Agent execution tests (14 tests, v0.5.28)
-│       ├── run_execution_test.go     # Execution flow tests (9 tests, v0.5.28)
-│       ├── run_flags_test.go         # Flag parsing tests (27 tests, v0.5.28)
-│       ├── run_interactive_test.go   # Interactive mode tests (2 tests, v0.5.28)
-│       ├── validate_coverage_test.go # Validate command unit tests (v0.5.37)
-│       ├── resume.go            # Resume command with signal handler (v0.5.29)
+│       ├── run_agent_test.go         # Agent execution tests (14 tests)
+│       ├── run_execution_test.go     # Execution flow tests (9 tests)
+│       ├── run_flags_test.go         # Flag parsing tests (27 tests)
+│       ├── run_interactive_test.go   # Interactive mode tests (2 tests)
+│       ├── validate_coverage_test.go # Validate command unit tests
+│       ├── resume.go            # Resume command with signal handler
 │       ├── resume_list.go       # awf resume --list via facade.List
-│       ├── signal_handler.go    # Shared signal handler preventing goroutine leaks (v0.5.29)
-│       └── signal_handler_test.go  # Signal handler cleanup tests (v0.5.29)
+│       ├── signal_handler.go    # Shared signal handler preventing goroutine leaks
+│       └── signal_handler_test.go  # Signal handler cleanup tests
 ├── pkg/                         # Public packages
 │   ├── interpolation/           # Variable substitution
 │   ├── validation/              # Input validation
 │   ├── retry/                   # Backoff strategies
 │   └── plugin/sdk/              # Plugin SDK for third-party plugins
 ├── scripts/                     # Development scripts
-│   └── audit-skips.sh           # Test skip categorization audit (v0.5.39, 9 patterns)
+│   └── audit-skips.sh           # Test skip categorization audit
 ├── tests/                       # Integration tests
 │   ├── integration/             # E2E tests (use //go:build integration tag)
 │   │   ├── test_helpers.go      # Skip helpers (skipOnShortMode, skipInCI, skipIfRootUser, skipOnPlatform)
-│   │   ├── test_helpers_skip_test.go  # Skip helper validation (v0.5.39, 431 lines)
-│   │   ├── c030_t001_audit_script_test.go  # Audit script tests (v0.5.39, 471 lines)
-│   │   ├── input_validation_functional_test.go    # Validation pipeline (v0.5.30)
-│   │   └── state_persistence_functional_test.go   # Persistence tests (v0.5.30)
-│   ├── fixtures/audit_skips/    # Audit script test fixtures (v0.5.39)
+│   │   ├── test_helpers_skip_test.go  # Skip helper validation
+│   │   ├── c030_t001_audit_script_test.go  # Audit script tests
+│   │   ├── input_validation_functional_test.go    # Validation pipeline
+│   │   └── state_persistence_functional_test.go   # Persistence tests
+│   ├── fixtures/audit_skips/    # Audit script test fixtures
 │   ├── fixtures/workflows/      # Test fixtures
 │   └── fixtures/facade/         # Golden files enforcing cross-interface output parity
 │       ├── cli-stdout.golden     # Expected CLI stdout
@@ -259,7 +259,7 @@ type State interface {
     GetType() StateType
 }
 
-// Thread-safe for concurrent access during parallel execution (v0.5.23)
+// Thread-safe for concurrent access during parallel execution
 type ExecutionContext struct {
     mu           sync.RWMutex // protects concurrent map access
     WorkflowID   string
@@ -306,7 +306,7 @@ type Executor interface {
     Execute(ctx context.Context, cmd Command) (Result, error)
 }
 
-// ExpressionValidator validates expression syntax at workflow load time (v0.5.33)
+// ExpressionValidator validates expression syntax at workflow load time
 // Extracted from domain to maintain layer purity - expr-lang dependency isolated to infrastructure
 type ExpressionValidator interface {
     // ValidateExpression compiles an expression without executing it
@@ -314,18 +314,18 @@ type ExpressionValidator interface {
     ValidateExpression(expression string) error
 }
 
-// AgentRegistry provides agent providers to execution service (v0.5.34)
+// AgentRegistry provides agent providers to execution service
 // DIP-compliant: application layer depends on interface, not concrete infrastructure type
 type AgentRegistry interface {
     // Get returns agent provider by name
     Get(name string) (AgentProvider, bool)
     // Register adds an agent provider
     Register(name string, provider AgentProvider)
-    // GetAgents returns all registered agent names (v0.5.34)
+    // GetAgents returns all registered agent names
     GetAgents() []string
 }
 
-// AuditTrailWriter defines the contract for appending audit trail entries (v0.6.7)
+// AuditTrailWriter defines the contract for appending audit trail entries
 type AuditTrailWriter interface {
     Write(ctx context.Context, event *workflow.AuditEvent) error
     Close() error
@@ -402,18 +402,18 @@ Implements domain ports with concrete tech.
 **Location:** `internal/infrastructure/`
 
 **Adapters:**
-- `repository/` - YAML file loader with validator injection (v0.5.33)
-- `expression/` - Expression validation using expr-lang (v0.5.33)
+- `repository/` - YAML file loader with validator injection
+- `expression/` - Expression validation using expr-lang
 - `state/` - JSON state store
 - `executor/` - Shell executor
-- `store/` - SQLite history (WAL mode for concurrent execution) with nil record validation (v0.5.30)
+- `store/` - SQLite history (WAL mode for concurrent execution) with nil record validation
 - `agents/` - AgentRegistry implementation with AI providers; CLI providers (Claude, Codex, Gemini, Mistral Vibe, OpenCode, pi, GitHub Copilot) share Execute/ExecuteConversation orchestration via `baseCLIProvider` with per-provider hooks and optional environment overrides (`RunWithEnv`)
-- `audit/` - Audit trail writer with POSIX atomic JSONL append, 4KB entry limit, mutex for thread safety (v0.6.7)
+- `audit/` - Audit trail writer with POSIX atomic JSONL append, 4KB entry limit, mutex for thread safety
 - `plugins/github/` - Built-in GitHub provider with declarative operations, auth detection, and batch execution
 - `plugins/http/` - Built-in HTTP operation provider
 - `plugins/notify/` - Legacy built-in notification provider with desktop, ntfy, Slack, and webhook backends
 - `plugins/notifier/` - Separately installable provider-neutral notification plugin; its contract uses only the Go standard library
-- `plugin/` - RPC plugin registry + CompositeOperationProvider that multiplexes built-in and external operation providers (v0.5.43)
+- `plugin/` - RPC plugin registry + CompositeOperationProvider that multiplexes built-in and external operation providers
 - `acp/` — ACP server adapters using `github.com/coder/acp-go-sdk`: `Agent` (session lifecycle), `Emitter` (SDK event dispatch), `PermissionClient` (tool-approval), `Renderer` (stream writing); `EventProjector` maps SDK events to domain events
 - `pluginmgr/` - transactional, locked plugin installer and installation-scoped state; `EventBus` (glob-pattern fan-out, 256-event buffered channels per plugin, depth-3 cycle detection), gRPC `EventService` adapter, `RPCPluginManager` with `SetEventBus()` (F090)
 - `transcript/fanout.go` - Fan-out subscriber support used by the facade mirror subscriber to broadcast execution transcript events to multiple consumers
@@ -423,7 +423,7 @@ Implements domain ports with concrete tech.
 ### Dependency Injection
 
 ```go
-// ExecutionService depends on ports interfaces only (DIP-compliant, v0.5.34)
+// ExecutionService depends on ports interfaces only (DIP-compliant)
 func NewExecutionService(
     repo ports.Repository,
     store ports.StateStore,
@@ -437,7 +437,7 @@ func (s *ExecutionService) SetAgentRegistry(registry ports.AgentRegistry)
 // Must be called after SetAgentRegistry — uses ApproximationTokenizer for token tracking
 func (s *ExecutionService) SetConversationManager(mgr *ConversationManager)
 
-// AuditTrailWriter injected via setter (optional dependency, v0.6.7)
+// AuditTrailWriter injected via setter (optional dependency)
 func (s *ExecutionService) SetAuditTrailWriter(writer ports.AuditTrailWriter)
 
 // EventPublisher injected via setup option (optional, F090)
@@ -446,7 +446,7 @@ service := NewExecutionService(repo, store, executor,
 )
 ```
 
-### Validator Injection via Function Type (v0.5.33)
+### Validator Injection via Function Type
 
 Domain entities accept validators through function types to avoid import cycles:
 
@@ -505,7 +505,7 @@ make install        # Install to /usr/local/bin
 make test           # All tests
 make test-unit      # Unit tests
 make test-integration  # Integration tests (tests/integration/)
-make test-external  # Tests requiring external CLI tools (v0.5.39)
+make test-external  # Tests requiring external CLI tools
 make lint           # golangci-lint (17 linters)
 make lint-fix       # Auto-fix linter issues
 make format         # gofumpt (stricter than gofmt)
@@ -519,6 +519,6 @@ make quality        # lint + fmt + vet + test
 - **Domain:** Pure unit tests
 - **Application:** Mock ports
 - **Infrastructure:** Integration tests
-- **Interfaces:** E2E CLI tests (>80% coverage since v0.5.37)
-- **Skip Management:** Build tags and standardized helpers (v0.5.39, 84% skip reduction)
+- **Interfaces:** E2E CLI tests
+- **Skip Management:** Build tags and standardized helpers
 - **FacadeTest Harness:** Interface-layer tests use `facadetest.FakeFacade` to script event sequences without spinning up real services; golden files in `tests/fixtures/facade/` enforce cross-interface output parity (CLI, SSE, TUI, ACP)

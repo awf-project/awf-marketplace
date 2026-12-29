@@ -201,7 +201,7 @@ awf run deploy
 # > 1.2.3
 ```
 
-**Behavior (v0.6.18):**
+**Behavior:**
 - **Terminal**: Prompts interactively, with config file values pre-filling inputs
 - **Non-terminal** (pipes, scripts, CI/CD): Returns error requiring `--input` flags
 - **All inputs provided**: Executes immediately without prompts

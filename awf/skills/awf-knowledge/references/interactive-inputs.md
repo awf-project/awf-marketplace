@@ -191,7 +191,7 @@ timeout (integer, optional, default: 300)
 Workflow started...
 ```
 
-## Configuration File Integration (v0.6.18)
+## Configuration File Integration
 
 Configuration files (`.awf/config.yaml`) pre-populate interactive inputs, reducing prompts:
 

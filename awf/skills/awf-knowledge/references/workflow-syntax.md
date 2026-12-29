@@ -314,7 +314,7 @@ states:
 
   show_title:
     type: step
-    command: echo "Issue: {{.states.get_issue.Response.title}}"
+    command: 'echo "Issue: {{.states.get_issue.Response.title}}"'
     on_success: done
     on_failure: error
 
@@ -799,7 +799,6 @@ Use `session` for an externally obtained session ID. Empty values start a new se
 | `{{.states.step.Response}}` | object | Parsed JSON response (automatic heuristic) |
 | `{{.states.step.JSON}}` | object | Parsed JSON from `output_format: json` (explicit) |
 | `{{.states.step.Tokens}}` | object | Token usage metadata |
-| `{{.states.step.CostUSD}}` | float | Provider-reported cost in US dollars; zero when unavailable |
 | `{{.states.step.SessionID}}` | string | Provider session ID; empty when the step has no conversation |
 | `{{.states.step.conversation}}` | object | Conversation state (if mode=conversation) |
 
@@ -816,7 +815,7 @@ my_ai:
   on_success: next
 ```
 
-> **Breaking Change (v0.6.6)**: `provider: custom` and the `command` field have been removed. Use `provider: openai_compatible` instead. See [Agent Steps - OpenAI-Compatible Provider](agent-steps.md#openai-compatible-provider) for full options.
+> **Breaking Change**: `provider: custom` and the `command` field have been removed. Use `provider: openai_compatible` instead. See [Agent Steps - OpenAI-Compatible Provider](agent-steps.md#openai-compatible-provider) for full options.
 
 \* Use `prompt` or `prompt_file` (mutually exclusive). `prompt` serves as the first user message in conversation mode. See [Agent Steps - External Prompt Files](agent-steps.md#external-prompt-files) for `prompt_file` details.
 
@@ -934,7 +933,7 @@ build:
 
 **Namespaces (PascalCase):** `states.X.Output`, `inputs.X`, `Context.RetryCount`, `Error.Message`, `Loop.Index`
 
-> **v0.5.20**: Expression context uses PascalCase. Lowercase auto-converts for backward compatibility.
+> Expression context uses PascalCase. Lowercase auto-converts for backward compatibility.
 
 ## Inline Error Shorthand
 
@@ -1060,28 +1059,34 @@ See [Interactive Inputs](interactive-inputs.md) for details.
 
 ## Variable Interpolation
 
-State property names must be uppercase (Go template convention):
+Use PascalCase state properties. Choose one command per step.
 
 ```yaml
 # Inputs
 command: echo "{{.inputs.variable_name}}"
+---
 
 # Previous outputs (uppercase required)
 command: echo "{{.states.step_name.Output}}"
-command: echo "Exit: {{.states.step_name.ExitCode}}"
-command: echo "Error: {{.states.step_name.Stderr}}"
+---
+command: 'echo "Exit: {{.states.step_name.ExitCode}}"'
+---
+command: 'echo "Error: {{.states.step_name.Stderr}}"'
+---
 
 # Workflow metadata
-command: echo "ID: {{.workflow.id}}"
+command: 'echo "ID: {{.workflow.ID}}"'
+---
 
 # Environment
 command: echo "{{.env.HOME}}"
+---
 
 # Loop context (PascalCase)
 command: echo "{{.loop.Item}} ({{.loop.Index1}}/{{.loop.Length}})"
 ```
 
-> **Breaking Change (v0.5.12)**: Lowercase state properties (`.output`, `.exit_code`) were never functional. Use `awf validate` to detect casing issues.
+> **Breaking Change**: Lowercase state properties (`.output`, `.exit_code`) were never functional. Use `awf validate` to detect casing issues.
 
 ## Hooks
 
