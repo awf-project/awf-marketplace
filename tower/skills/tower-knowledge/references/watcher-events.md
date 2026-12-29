@@ -1,7 +1,9 @@
 # Watcher and LSP events
 
 Use the indexed workspace event stream as the source of truth for live file scope and LSP watched
-files. The native watcher and LSP sidecar must not maintain independent recursive filesystem views.
+files. Tower also records committed workspace change metadata in a persistent journal for cursor-
+based recovery; the native watcher and LSP sidecar must not maintain independent recursive
+filesystem views.
 
 ## Directory watch filtering
 
@@ -22,7 +24,8 @@ both directions; do not require a restart or a manual reindex.
 
 ## Indexed event contract
 
-After reconciliation, eager subscribers receive ordered lifecycle events. Use one lifecycle kind per
+After reconciliation, eager subscribers receive ordered lifecycle events, and the same committed
+changes are appended to the persistent workspace event journal. Use one lifecycle kind per
 path:
 
 ```yaml
@@ -34,7 +37,9 @@ event:
 The relevant kinds are `indexed` for initial/catch-up inventory, `changed` for an existing path,
 and `deleted` for a path leaving the eligible index. Ignore events for paths outside the configured
 workspace or excluded by current rules. Startup buffers filesystem activity, reconciles the index,
-then delivers the ordered stream; lazy subscribers do not receive historical events.
+then delivers the ordered stream. Lazy subscribers do not receive historical live events; use the
+persistent journal's explicit subscriber/replay protocol for restart recovery. See [workspace event
+replay](workspace-event-replay.md).
 
 ## Dynamic LSP watched files
 

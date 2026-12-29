@@ -58,7 +58,8 @@ schema a JSON object schema, and all tool names unique. Validate before advertis
 - Dispatch lifecycle events through the plugin hooks and run shutdown cleanup even after
   normal tool use.
 - Make event subscribers eager. Lazy activation cannot safely receive subscriptions and is
-  rejected for subscribing extensions; historical events are not replayed.
+  rejected for subscribing extensions. The persistent workspace journal supports explicit
+  restart recovery, but it is not an implicit replay channel for lazy extensions.
 
 Host calls are capability-enforced operations, not a general filesystem or process API. Check
 the declared capability for every operation and return the SDK's capability-denied error when it

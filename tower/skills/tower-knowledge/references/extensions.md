@@ -139,8 +139,10 @@ agent_memory_storage_failure:
 Event subscribers require eager activation; lazy + subscriptions is rejected.
 During staged startup, extension capabilities remain gated until the sidecar has initialized,
 its index is synchronized, and its event stream has caught up. Buffer and reconcile watcher
-events before delivering them in order to eager subscribers. Historical events are not replayed
-to lazy subscribers. A catch-up failure keeps the affected capability blocked and is surfaced as
+events before delivering them in order to eager subscribers. The workspace event journal can
+recover committed changes across daemon restarts, but it does not replay history into a lazy
+subscription and does not relax the eager-activation requirement. A catch-up failure keeps the
+affected capability blocked and is surfaced as
 a typed watcher or sidecar failure; faults may skip/quarantine a sidecar without closing MCP.
 Registered tools of an extension with no catch-up dependency can be discoverable before this
 barrier; inspect readiness before invoking dependent tools. During shutdown, watcher callbacks
