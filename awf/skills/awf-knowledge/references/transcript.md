@@ -2,12 +2,12 @@
 
 ## Overview
 
-AWF records a canonical, append-only JSONL transcript of every agent step execution. Each run produces a single file containing all user messages, assistant responses, tool calls, and tool results in chronological order.
+AWF records a canonical, append-only JSONL transcript of every agent step execution when transcript storage is available. Each run produces a single file containing all user messages, assistant responses, tool calls, and tool results in chronological order. Transcript setup is best effort: if a recorder cannot be initialized, continue the workflow without persisted transcript events.
 
 - Automatic — no configuration required; enabled for `awf run` and `awf resume` executions
 - Provider-agnostic — normalises Claude, Gemini, Codex, Copilot, and OpenAI-compatible output into a unified schema
 - Replayable — one file per run ID; reader replays events in order
-- Nested — `call_workflow` sub-executions append to the same transcript file
+- Linked — `call_workflow` sub-executions have their own transcript file and run ID; the parent records the child call outcome and links it by run ID
 
 ### Conversation turns and tool calls
 
@@ -33,7 +33,41 @@ jq 'select(.role == "assistant" or .role == "tool") | {role, content}' \
   storage/transcripts/<run-id>.jsonl
 ```
 
-The recorder belongs to the execution, not the shared HTTP server. Cancellation closes the recorder and tool proxy during execution cleanup; the run status preserves cancellation rather than being replaced by a generic cleanup error.
+The recorder belongs to the execution, not the shared HTTP server. Each child execution receives and closes its own recorder; concurrent server runs never share recorder state. Cancellation closes the recorder and tool proxy during execution cleanup; the run status preserves cancellation rather than being replaced by a generic cleanup error.
+
+## Linked child workflow transcripts
+
+`call_workflow` writes the child exchange to the child run's transcript and emits a child-call completion event in the parent transcript. The parent event includes the child run ID and final outcome, including the error for a failed call. Emit the failed completion even when the child fails structurally before its first step, such as during workflow loading or setup. Use the parent transcript to see the call from the caller's perspective and the child transcript for its detailed exchange.
+
+```yaml
+# parent.yaml
+name: parent
+states:
+  initial: call_child
+  call_child:
+    type: call_workflow
+    workflow: child
+    on_success: done
+    on_failure: recovered
+  recovered:
+    type: terminal
+    status: success
+  done:
+    type: terminal
+    status: success
+```
+
+```yaml
+# child.yaml
+name: child
+states:
+  initial: fail
+  fail:
+    type: terminal
+    status: failure
+```
+
+After running `parent.yaml`, inspect both `storage/transcripts/<parent-run-id>.jsonl` and `storage/transcripts/<child-run-id>.jsonl`. Join the parent call-completion event to the child file through the recorded child run ID; do not expect child events to be appended to the parent file.
 
 ## File Location
 
@@ -173,7 +207,7 @@ The transcript system follows hexagonal architecture:
 - **Domain**: `ContentBlock` union type (`internal/domain/transcript/content.go`); `Event` envelope (`internal/domain/transcript/event.go`)
 - **Port**: `Recorder` interface (`Emit` / `Close`); `AgentOutputNormalizer` for provider translation
 - **Infrastructure**: `JSONLRecorder` writes atomic-append JSONL per run; `FanoutRecorder` multiplexes to N backends; `Reader` replays events
-- **Wiring**: CLI `run.go` constructs recorder via `BuildTranscriptRecorder`; injected into `ExecutionService`, tool proxy, and sub-workflow executor
+- **Wiring**: CLI constructs one recorder per execution via `BuildTranscriptRecorder`; inject it into `ExecutionService`, the tool proxy, and sub-workflow executor. Child recorders are closed with their child execution, while the parent recorder receives the child-call completion event.
 
 Provider normalisers translate raw CLI output (Claude, Gemini, Codex, Copilot, OpenAI-compatible JSONL envelopes) into `ContentBlock` slices before writing.
 
@@ -186,8 +220,8 @@ The transcript and audit trail serve different purposes:
 | Location | `$XDG_DATA_HOME/awf/audit.jsonl` | `storage/transcripts/<run-id>.jsonl` |
 | Granularity | Workflow-level (started/completed) | Step-level (every message and tool call) |
 | Content | Timing, exit code, masked inputs | Full agent exchange content |
-| Configurable | Yes (`AWF_AUDIT_LOG`) | No (always on) |
+| Configurable | Yes (`AWF_AUDIT_LOG`) | No (enabled by default; unavailable storage does not fail execution) |
 
 See [Audit Trail Reference](audit-trail.md) for workflow-level execution history.
 
-Resumed attempts use the same transcript setup as new runs and write their own attempt file keyed by the new run ID. Join the transcript's run ID to history, then use the audit/event/span correlation tuple to relate the attempt to its workflow lineage and resume parent. Nested workflows continue to append to the active attempt's transcript according to the existing transcript rules.
+Resumed attempts use the same transcript setup as new runs and write their own attempt file keyed by the new run ID. Join the transcript's run ID to history, then use the audit/event/span correlation tuple to relate the attempt to its workflow lineage and resume parent. Nested workflows write separate child files and expose the child run ID and failed outcome in the parent transcript; this lineage remains isolated across concurrent server executions.
