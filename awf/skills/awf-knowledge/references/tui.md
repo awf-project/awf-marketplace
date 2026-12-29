@@ -94,6 +94,10 @@ Notifier operation inputs are hidden in the TUI. Inputs for other operation type
 - Terminal supporting 256 colors (basic ANSI fallback available automatically)
 - Interactive stdin (not usable with pipes or `CI=true` environments)
 
+## Terminal safety
+
+Treat workflow output and log content as untrusted display text. The TUI drops embedded 8-bit terminal commands before rendering views, so displayed files and agent output cannot use those commands to alter terminal state through the dashboard.
+
 ## See Also
 
 - [CLI Commands Reference](cli-commands.md#awf-tui) — `awf tui` command entry
