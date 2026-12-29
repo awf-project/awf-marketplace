@@ -377,7 +377,7 @@ events:
 
 See [Plugin Events Reference](plugin-events.md) for full documentation.
 
-## Manifest Validation (v0.5.40)
+## Manifest Validation
 
 AWF validates plugin manifests at load time. Invalid manifests are rejected immediately.
 
@@ -458,7 +458,7 @@ config:
 
 - **Fail-fast**: First error stops validation
 - **Load-time**: Manifests validated when plugins are loaded
-- **Breaking change (v0.5.40)**: `Validate()` returns `nil` for valid manifests instead of `ErrNotImplemented`
+- **Breaking change**: `Validate()` returns `nil` for valid manifests instead of `ErrNotImplemented`
 
 ## Managing Plugins
 
@@ -609,7 +609,7 @@ The `Handshake` config is exported from `sdk` as the single source of truth shar
 
 See `examples/plugins/awf-plugin-echo/` for the canonical operation scaffold contract. Its distribution name is `awf-plugin-echo`; its runtime id is `echo`.
 
-## Schema Validation (v0.5.38)
+## Schema Validation
 
 AWF validates plugin operation schemas at load time. Four validation methods ensure schema correctness:
 
@@ -742,7 +742,7 @@ query_db:
 
 process:
   type: step
-  command: echo "Result: {{.states.query_db.Output}}"
+  command: 'echo "Result: {{.states.query_db.Output}}"'
   on_success: done
 ```
 

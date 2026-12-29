@@ -470,7 +470,7 @@ states:
     status: success
 ```
 
-> **Breaking Change (v0.6.6)**: `provider: custom` has been removed. Workflows using `provider: custom` will fail validation with migration guidance to use `provider: openai_compatible` instead. The `command` field on agent steps has also been removed.
+> **Breaking Change**: `provider: custom` has been removed. Workflows using `provider: custom` will fail validation with migration guidance to use `provider: openai_compatible` instead. The `command` field on agent steps has also been removed.
 
 ## Model Validation
 
@@ -605,7 +605,7 @@ review:
 - `{{.states.step_name.Response}}` - Previous step parsed JSON (automatic heuristic)
 - `{{.states.step_name.JSON}}` - Parsed JSON from `output_format: json` (explicit)
 - `{{.env.VAR_NAME}}` - Environment variables
-- `{{.workflow.id}}` - Execution ID
+- `{{.workflow.ID}}` - Execution ID
 
 ## Option Template Interpolation
 
@@ -636,7 +636,7 @@ states:
         X-Request-ID: "{{.inputs.request_id}}"
       metadata:
         tags:
-          - "workflow={{.workflow.name}}"
+          - "workflow={{.workflow.Name}}"
           - "request={{.inputs.request_id}}"
     on_success: done
   done:
@@ -953,7 +953,7 @@ Agent responses are captured in state:
 | `TokensEstimated` | bool | `true` when provider did not emit token data (`len/4` fallback used) |
 | `TokensUsed` | int | Aggregate token count (legacy; prefer `TokensInput`/`TokensOutput`) |
 | `Model` | string | Model identifier reported by the provider; empty when unavailable. Persisted state omits the JSON field when empty. Not available through template interpolation. |
-| `CostUSD` | float | Provider-reported cost in US dollars; the template value is `0` when billing is unavailable. Serialized state preserves whether the provider explicitly reported that zero. |
+| `CostUSD` | float | Provider-reported cost in US dollars; unavailable through template interpolation. Serialized state preserves whether the provider explicitly reported that zero. |
 | `ExitCode` | int | 0 for success |
 
 **Per-provider token sources:**
@@ -994,7 +994,6 @@ states:
     type: step
     command: |
       echo "retained output: {{.states.review.Output}}"
-      echo "retained cost: {{.states.review.CostUSD}}"
     on_success: failed
 
   failed:
@@ -1002,7 +1001,7 @@ states:
     status: failure
 ```
 
-**Example: use token and cost fields in a downstream step:**
+**Example: use token fields in a downstream step:**
 
 ```yaml
 analyze:
@@ -1017,7 +1016,6 @@ report:
     echo "Input tokens: {{.states.analyze.TokensInput}}"
     echo "Output tokens: {{.states.analyze.TokensOutput}}"
     echo "Estimated: {{.states.analyze.TokensEstimated}}"
-    echo "Cost USD: {{.states.analyze.CostUSD}}"
   on_success: done
 ```
 
@@ -1026,7 +1024,7 @@ report:
 ```yaml
 report:
   type: step
-  command: echo "Agent said: {{.states.analyze.Output}}"
+  command: 'echo "Agent said: {{.states.analyze.Output}}"'
   on_success: done
 ```
 
@@ -1079,7 +1077,7 @@ analyze:
 
 process_results:
   type: step
-  command: echo "Severity: {{.states.analyze.JSON.severity}}"
+  command: 'echo "Severity: {{.states.analyze.JSON.severity}}"'
   on_success: done
 ```
 
@@ -1230,7 +1228,7 @@ analyze:
 
 report:
   type: step
-  command: echo "Severity: {{.states.analyze.JSON.severity}}"
+  command: 'echo "Severity: {{.states.analyze.JSON.severity}}"'
   on_success: done
 ```
 
@@ -1433,7 +1431,7 @@ analyze:
 
 process:
   type: step
-  command: echo "Severity: {{.states.analyze.JSON.severity}}"
+  command: 'echo "Severity: {{.states.analyze.JSON.severity}}"'
   on_success: done
 ```
 
@@ -1494,20 +1492,20 @@ See [Workflow Syntax - Inline Error Shorthand](workflow-syntax.md#inline-error-s
 Agent steps can load prompts from external files directly using `prompt_file` (no preparation step needed):
 
 ```yaml
-# ❌ WRONG: Shell not executed in prompt field
+# WRONG: Shell not executed in prompt field
 analyze:
   type: agent
   provider: claude
   prompt: "$(cat prompt.md)"
 
-# ✅ CORRECT: Use prompt_file to load external prompts
+# CORRECT: Use prompt_file to load external prompts
 analyze:
   type: agent
   provider: claude
   prompt_file: prompts/analyze.md  # Full template interpolation supported
   on_success: next
 
-# ✅ ALSO CORRECT: Prepare prompt in shell step (legacy approach)
+# ALSO CORRECT: Prepare prompt in shell step (legacy approach)
 prepare_prompt:
   type: step
   command: |
@@ -1537,16 +1535,16 @@ Inspect body membership and intra-body transitions when adding agent steps to a 
 State property names must use **uppercase** (Go template convention):
 
 ```yaml
-# ❌ WRONG: Lowercase state properties
+# WRONG: Lowercase state properties
 prompt: "{{.states.step.output}}"
 when: "states.step.exit_code == 0"
 
-# ✅ CORRECT: Uppercase state properties
+# CORRECT: Uppercase state properties
 prompt: "{{.states.step.Output}}"
 when: "states.step.ExitCode == 0"
 ```
 
-**Persisted state properties (uppercase):** `.Output`, `.Stderr`, `.ExitCode`, `.Status`, `.Response`, `.JSON`, `.TokensInput`, `.TokensOutput`, `.TokensEstimated`, `.TokensUsed`, `.Model`, `.CostUSD`. `Model` is persisted metadata and is not available through template interpolation.
+**Persisted state properties (uppercase):** `.Output`, `.Stderr`, `.ExitCode`, `.Status`, `.Response`, `.JSON`, `.TokensInput`, `.TokensOutput`, `.TokensEstimated`, `.TokensUsed`, `.Model`, `.CostUSD`. `Model` and `CostUSD` are persisted metadata and are not available through template interpolation.
 
 **Loop context (PascalCase):** `.Item`, `.Index`, `.Index1`, `.First`, `.Last`, `.Length`, `.Parent`
 
@@ -1557,11 +1555,11 @@ when: "states.step.ExitCode == 0"
 When passing JSON (like loop items) to shell commands, use **quoted heredocs**:
 
 ```yaml
-# ❌ WRONG: Breaks if JSON contains quotes
+# WRONG: Breaks if JSON contains quotes
 command: |
   export DATA='{{.loop.Item}}'
 
-# ✅ CORRECT: Heredoc with quoted delimiter
+# CORRECT: Heredoc with quoted delimiter
 command: |
   DATA=$(cat << 'DATAEOF'
   {{.loop.Item}}

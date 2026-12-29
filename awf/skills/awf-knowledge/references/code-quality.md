@@ -196,7 +196,7 @@ func (s *ExecutionService) shouldTerminateLoop(pattern LoopPattern, iteration in
 
 This pattern reduced conversation and execution loop complexity, improving testability with 26 dedicated unit tests for loop pattern helpers.
 
-**Expression evaluator context normalization** (v0.5.20): The expression evaluator normalizes context namespaces to PascalCase for consistent property access:
+**Expression evaluator context normalization**: The expression evaluator normalizes context namespaces to PascalCase for consistent property access:
 
 ```go
 // pkg/expression/evaluator.go
@@ -279,7 +279,7 @@ cmd := exec.Command("sh", "-c", userCmd)
 - `linter is annoying`
 - (no comment)
 
-## TODO/FIXME Issue Tracking (v0.5.36)
+## TODO/FIXME Issue Tracking
 
 All TODO and FIXME comments must reference a GitHub tracking issue for accountability:
 
@@ -296,7 +296,7 @@ func TestInvalidWorkflow(t *testing.T) { t.Skip("blocked by #130") }
 // FIXME: This is a workaround
 ```
 
-**Issue Categories (v0.5.36)**:
+**Issue Categories**:
 | Issue | Purpose | Files Affected |
 |-------|---------|----------------|
 | #130 | Blocked features, intentional test skips | `conversation_test.go`, `migration_test.go`, `doc_test.go` |

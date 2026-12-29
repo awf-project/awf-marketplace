@@ -482,7 +482,7 @@ Inner loop transitions only affect inner loop - cannot jump to parent body steps
 
 ## Memory Management
 
-### Rolling Window (v0.5.29)
+### Rolling Window
 
 Long-running loops can accumulate significant memory from iteration results. Configure a rolling window to keep only recent results:
 

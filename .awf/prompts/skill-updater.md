@@ -6,9 +6,13 @@ Update the `{{.states.resolve_skill.Output}}` skill documentation in this market
 Skills are Claude Code documentation packages — content read exclusively by LLMs.
 Optimize for token efficiency, clarity, and actionability over human readability.
 
+Scope edits to the target plugin's skills. Start with its knowledge skill
+(`awf-knowledge`, `tower-knowledge` or `zpm`). Update a sibling audit skill
+only when the PR changes its recommendations or verification steps.
+
 Skill structure:
 ```
-{{.states.resolve_skill.Output}}/skills/{{.states.resolve_skill.Output}}-knowledge/
+{{.states.resolve_skill.Output}}/skills/<skill-name>/
 ├── SKILL.md              # Main instructions (<500 lines)
 └── references/           # Detailed docs (one topic per file)
 ```
@@ -31,31 +35,47 @@ For each change, determine which skill files need updates:
 
 Read affected skill files to understand current content and style.
 
+### 2.5. Determine whether an update is needed
+
+Evaluate each change independently, including mixed PRs. Document only changes
+that affect how an LLM uses, configures, diagnoses or develops the tool.
+
+Skip changes that:
+- Are internal implementation details with no observable impact.
+- Are already accurately documented.
+- Only rephrase, reformat, or reorganize existing content.
+- Add no actionable knowledge.
+
+If no documentation update is needed, stop here and leave all files unchanged.
+A no-op is a valid and expected outcome.
+
 ### 3. Apply updates
 
-Use `/claude-architect` skill to guide content quality. Skills are LLM-consumed:
-- Imperative form, concrete examples over prose
-- YAML examples for every new feature
-- Cross-reference between SKILL.md and references (no duplication)
-- Progressive disclosure: overview in SKILL.md, details in references/
-
-Follow existing file patterns and style. Match surrounding content.
+- Use imperative instructions and concrete examples. Match local style.
+- Document current behavior. Omit release history, PR summaries, internal
+  refactors and test reorganizations unless they change a required action.
+- Replace obsolete guidance in place. Extend an existing topic before adding a file.
+- Reserve SKILL.md for task selection, essential decisions, critical constraints
+  and links. Keep details in references. Avoid unrelated reorganization.
+- Use the actual interface language. Provide YAML examples for YAML features,
+  quote scalars containing `: `, and label standalone templates as `gotemplate`.
+  Distinguish fragments and counterexamples from runnable examples.
 
 ### 4. Validate
 
-- All references/ files linked from SKILL.md
-- No orphaned files
-- SKILL.md < 500 lines
-- Internal links resolve
-- No content duplicated between SKILL.md and references
+- Link every reference from SKILL.md. Resolve internal links and anchors.
+- Keep SKILL.md under 500 lines. Review token growth and remove duplication.
+- Parse changed examples and use native validators when available. Never run
+  commands with external side effects just to validate documentation.
+- Review the diff for actionable changes only. Leave versioning to the workflow.
 
 <constraints>
 - No README.md, CHANGELOG.md, or test files
-- No emojis
+- No decorative emojis. Preserve literal tool output.
 - English only
-- Runnable code examples
+- Make complete examples runnable
 - Preserve existing working content
-- No version numbers in prose (versions are in marketplace.json)
+- Omit release numbers in prose. Preserve required dependency versions, schema identifiers and literal examples.
 </constraints>
 
 ---

@@ -228,8 +228,6 @@ For directory variables and runtime resolution precedence, see [Interpolation - 
 
 ## Template Casing Validation
 
-**Added in v0.5.12**
-
 AWF validates that state property references use uppercase names. This catches a common mistake where lowercase properties (`.output`, `.exit_code`) would silently fail with Go templates.
 
 ### Valid Properties
@@ -242,8 +240,8 @@ AWF validates that state property references use uppercase names. This catches a
 | `.Status` | State status |
 | `.Response` | Parsed JSON response (automatic heuristic) |
 | `.JSON` | Parsed JSON from `output_format: json` (explicit) |
-| `.TokensUsed` | Token usage metadata |
-| `.CostUSD` | Provider-reported cost in US dollars; zero when unavailable |
+| `.TokensUsed`, `.TokensInput`, `.TokensOutput`, `.TokensEstimated` | Token usage metadata |
+| `.SessionID` | Provider session identifier |
 
 ### Validation Example
 
@@ -274,8 +272,6 @@ when: "states.test.ExitCode == 0"
 
 ## Expression Syntax Validation
 
-**Added in v0.5.33**
-
 AWF validates expression syntax at workflow load time. This catches malformed expressions before execution, providing immediate feedback during `awf validate` or workflow loading.
 
 ### Validated Expressions
@@ -298,11 +294,9 @@ validation error: invalid expression syntax
 
 ### Architecture Note
 
-Expression validation uses the `ExpressionValidator` port (v0.5.33), which isolates the expr-lang dependency to the infrastructure layer. This maintains domain purity - the domain layer defines only a function type for validation injection. See [Architecture](architecture.md) for details.
+Expression validation uses the `ExpressionValidator` port, which isolates the expr-lang dependency to the infrastructure layer. This maintains domain purity - the domain layer defines only a function type for validation injection. See [Architecture](architecture.md) for details.
 
 ## Expression Context Normalization
-
-**Added in v0.5.20**
 
 Expression evaluator now normalizes context namespaces to PascalCase:
 
@@ -405,7 +399,7 @@ inputs:
 
 ## Validation Rules
 
-### URL (v0.5.38)
+### URL
 
 ```yaml
 validation:
@@ -414,7 +408,7 @@ validation:
 
 Validates that the input is a properly formatted URL.
 
-### Email (v0.5.38)
+### Email
 
 ```yaml
 validation:

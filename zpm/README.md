@@ -88,12 +88,12 @@ Specialized sub-agents spawned by Claude for complex tasks.
 
 Agents are invoked by Claude automatically when the task matches, or manually via the Agent tool.
 
-### Skill (`skills/zpm-knowledge/`)
+### Skill (`skills/zpm/`)
 
 Reference documentation loaded when Claude needs to decide how to use ZPM tools.
 
 ```
-skills/zpm-knowledge/
+skills/zpm/
 ├── SKILL.md                        # Decision tree, naming conventions, usage patterns
 └── references/
     ├── mcp-tools.md                # Tool parameters, behavior, and pitfalls

@@ -16,20 +16,19 @@ command: echo "{{.inputs.file_path}}"
 
 State property names must be uppercase (Go template convention):
 
-```yaml
+```gotemplate
 {{.states.step_name.Output}}            # Extracted assistant text (CLI providers) or API text; cleaned if output_format set
 {{.states.step_name.ExitCode}}          # Exit code (integer, POSIX 0-255)
 {{.states.step_name.TokensInput}}       # Compatible input-token projection (real count or fallback estimate)
 {{.states.step_name.TokensOutput}}      # Compatible output-token projection (real count or fallback estimate)
 {{.states.step_name.TokensEstimated}}   # true when provider did not emit token data (len/4 fallback)
 {{.states.step_name.TokensUsed}}        # Compatible aggregate token count (legacy; prefer TokensInput/TokensOutput)
-{{.states.step_name.CostUSD}}           # Provider-reported cost in US dollars; template value is zero when unavailable
 {{.states.step_name.SessionID}}         # Provider session ID; empty when the step has no conversation
 {{.states.step_name.Response.field}}    # Parsed field — heuristic for ALL providers when Output is valid JSON
 {{.states.step_name.JSON.field}}        # Parsed field from output_format: json (explicit, with fence-stripping)
 ```
 
-> **Breaking Change (v0.5.12)**: Lowercase properties (`.output`, `.exit_code`) were never functional. Use `awf validate` to detect casing issues.
+> **Breaking Change**: Lowercase properties (`.output`, `.exit_code`) were never functional. Use `awf validate` to detect casing issues.
 
 ### ExitCode in Transitions and Templates
 
@@ -67,32 +66,35 @@ On POSIX systems, exit codes are typically 0-255. Exit code 0 indicates success;
 
 ### Agent State Outputs
 
-For `type: agent` steps, additional fields are available:
+Choose one command per step from these independent agent examples:
 
 ```yaml
 # Extracted assistant text (all CLI providers, including pi); API response text for openai_compatible
 # Further cleaned if output_format is set
 command: echo "{{.states.analyze.Output}}"
+---
 
 # Parsed JSON response - automatic heuristic for ALL providers
 # Populated when Output is valid JSON; no output_format: json required
-command: echo "Issues: {{.states.analyze.Response.issues}}"
-command: echo "Severity: {{.states.analyze.Response.severity}}"
+command: 'echo "Issues: {{.states.analyze.Response.issues}}"'
+---
+command: 'echo "Severity: {{.states.analyze.Response.severity}}"'
+---
 
 # Parsed JSON from output_format: json - explicit (with fence-stripping + validation)
-command: echo "Severity: {{.states.analyze.JSON.severity}}"
+command: 'echo "Severity: {{.states.analyze.JSON.severity}}"'
+---
 
 # Token usage — compatible state projections
-command: echo "Input: {{.states.analyze.TokensInput}} Output: {{.states.analyze.TokensOutput}}"
+command: 'echo "Input: {{.states.analyze.TokensInput}} Output: {{.states.analyze.TokensOutput}}"'
+---
 
 # Token estimation flag — true when provider did not emit token data (fallback len/4 used)
-command: echo "Estimated: {{.states.analyze.TokensEstimated}}"
+command: 'echo "Estimated: {{.states.analyze.TokensEstimated}}"'
+---
 
 # Aggregate token count (legacy)
-command: echo "Tokens: {{.states.analyze.TokensUsed}}"
-
-# Provider-reported cost in US dollars (zero when unavailable)
-command: echo "Cost USD: {{.states.analyze.CostUSD}}"
+command: 'echo "Tokens: {{.states.analyze.TokensUsed}}"'
 ```
 
 **Token fields per provider:**
@@ -112,7 +114,7 @@ command: echo "Cost USD: {{.states.analyze.CostUSD}}"
 
 The detailed token-usage record is telemetry-only. Do not expect a `Usage` object or a cached-input field in workflow interpolation. AWF exposes only the compatible `TokensInput`, `TokensOutput`, `TokensEstimated`, and `TokensUsed` projections listed above; their values may be estimates. See [Tracing - Agent-call telemetry](tracing.md#agent-call-telemetry) for the presence-aware detailed attributes.
 
-`CostUSD` is copied from provider billing metadata when available. The template value is `0` when billing is unavailable, but serialized workflow state, transcript payloads, facade events, and SSE distinguish unavailable pricing from an explicitly reported zero: omit `cost_usd` only when no price was reported.
+`CostUSD` is copied from provider billing metadata when available. Read billing from persisted state instead of templates. Serialized workflow state, transcript payloads, facade events, and SSE distinguish unavailable pricing from an explicitly reported zero: omit `cost_usd` only when no price was reported.
 
 When `TokensEstimated` is `true`, the values are rough approximations. Use conditionals to guard token-sensitive logic:
 
@@ -155,7 +157,7 @@ process:
 
 When an agent step uses `output_format: json`, the parsed JSON is accessible via `JSON`:
 
-```yaml
+```gotemplate
 {{.states.step_name.JSON.field}}         # Access a JSON object field
 {{.states.step_name.JSON}}               # Full parsed JSON object
 ```
@@ -194,15 +196,17 @@ See [Agent Steps - Output Formatting](agent-steps.md#output-formatting) for deta
 
 ### Operation State Outputs
 
-For `type: operation` steps (e.g., GitHub operations), outputs are structured:
+Choose one command per step to inspect an operation result:
 
 ```yaml
 # Raw JSON response
 command: echo "{{.states.get_issue.Output}}"
+---
 
 # Parsed field from operation result
-command: echo "Title: {{.states.get_issue.Response.title}}"
-command: echo "Labels: {{.states.get_issue.Response.labels}}"
+command: 'echo "Title: {{.states.get_issue.Response.title}}"'
+---
+command: 'echo "Labels: {{.states.get_issue.Response.labels}}"'
 ```
 
 Use `Output` for the raw JSON string, `Response.field` for individual parsed fields. `Response` is also populated heuristically for agent steps when output is valid JSON — see [Response vs JSON](#response-vs-json) above.
@@ -220,20 +224,14 @@ save_session:
   on_success: done
 ```
 
-For agent steps with `mode: conversation`, conversation state uses Go-style field names:
+For `mode: conversation`, use the final output and aggregate token count.
+Inspect persisted conversation state for turn counts and stop reasons.
+The template validator rejects nested `Conversation` properties.
 
 ```yaml
-# Final response output
-command: echo "{{.states.review.Output}}"
-
-# Total turns in conversation
-command: echo "Turns: {{.states.review.Conversation.TotalTurns}}"
-
-# Total tokens used across all turns
-command: echo "Tokens: {{.states.review.TokensUsed}}"
-
-# Exit reason: "user_exit"
-command: echo "Stopped by: {{.states.review.Conversation.StoppedBy}}"
+command: |
+  echo "{{.states.review.Output}}"
+  echo "Tokens: {{.states.review.TokensUsed}}"
 ```
 
 See [Conversation Mode](conversation-steps.md) for details.
@@ -257,7 +255,7 @@ See [Workflow Syntax - Inline Error Shorthand](workflow-syntax.md#inline-error-s
 ### Workflow Metadata
 
 ```yaml
-command: echo "{{.workflow.id}} {{.workflow.name}}"
+command: echo "{{.workflow.ID}} {{.workflow.Name}}"
 ```
 
 ### Environment Variables
@@ -270,7 +268,7 @@ command: echo "{{.env.HOME}}"
 
 Access system directories configured per XDG standards:
 
-```yaml
+```gotemplate
 {{.awf.config_dir}}      # ~/.config/awf (or $XDG_CONFIG_HOME/awf)
 {{.awf.data_dir}}        # ~/.local/share/awf (or $XDG_DATA_HOME/awf)
 {{.awf.cache_dir}}       # ~/.cache/awf (or $XDG_CACHE_HOME/awf)
@@ -366,7 +364,7 @@ The lookup is per file, not per directory. If `.awf/scripts/<pack-name>/foo.sh` 
 
 ### Loop Context (PascalCase)
 
-```yaml
+```gotemplate
 {{.loop.Item}}      # Current item
 {{.loop.Index}}     # 0-based index
 {{.loop.Index1}}    # 1-based index
@@ -461,11 +459,11 @@ In `when` expressions and `break_when` conditions, namespace properties use Pasc
 when: "states.step.ExitCode == 0"
 when: "states.build.Output contains 'success'"
 
-# Context namespace (v0.5.20+)
+# Context namespace
 when: "Context.RetryCount > 0"
 when: "Context.WorkflowID != ''"
 
-# Error namespace (v0.5.20+)
+# Error namespace
 when: "Error.Message contains 'timeout'"
 when: "Error.Code == 'VALIDATION_FAILED'"
 
@@ -476,32 +474,15 @@ when: "Loop.First"
 
 **Backward Compatibility:** Lowercase properties (e.g., `context.retryCount`, `error.message`) are automatically normalized to PascalCase. New workflows should use PascalCase directly.
 
-> **Change (v0.5.20)**: Expression evaluator now normalizes context to PascalCase for consistent property access. Lowercase references continue to work but emit deprecation warnings.
+### Expression Namespace Accessors
 
-### Expression Namespace Accessors (v0.5.31)
-
-For more intuitive template syntax, namespace accessors provide lowercase aliases:
+Keep expression aliases separate from template fields. Inside a loop, use
+PascalCase for template properties even when the expression accepts aliases.
 
 ```yaml
-# Loop namespace accessor
-command: echo "Index: {{loop.index}}, Item: {{loop.item}}"
-break_when: "loop.index >= 10"
-
-# Context namespace accessor
-when: "context.retry_count > 0"
-when: "context.working_dir != ''"
-
-# Error namespace accessor
-when: "error.message contains 'timeout'"
-when: "error.code == 'VALIDATION_FAILED'"
+command: 'echo "Index: {{.loop.Index}}, Item: {{.loop.Item}}"'
+break_when: "Loop.Index >= 10"
 ```
-
-These accessors are syntactic sugar over the PascalCase properties, automatically mapping:
-- `{{loop.*}}` → `{{.loop.*}}`
-- `{{context.*}}` → `{{Context.*}}`
-- `{{error.*}}` → `{{Error.*}}`
-
-Both syntaxes are valid. Use whichever style is more readable for your workflow.
 
 ## Template Helper Functions
 
@@ -511,7 +492,7 @@ Available in template interpolation (prompts, prompt files, commands):
 
 Split a string into an array by delimiter:
 
-```yaml
+```gotemplate
 {{split "apple,banana,orange" ","}}
 ```
 
@@ -526,7 +507,7 @@ Use with `range` to iterate:
 
 Join an array into a string with separator:
 
-```yaml
+```gotemplate
 {{join (split .states.agents.Output ",") " | "}}
 ```
 
@@ -546,7 +527,7 @@ File path is relative to the workflow directory. Fails if file doesn't exist, ex
 
 Remove leading and trailing whitespace:
 
-```yaml
+```gotemplate
 Result: {{trimSpace .states.process.Output}}
 ```
 

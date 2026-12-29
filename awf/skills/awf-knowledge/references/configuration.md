@@ -171,7 +171,7 @@ Config File < CLI Flags
 
 CLI `--input` flags override config values across all execution modes.
 
-### Input Pre-population (v0.6.18)
+### Input Pre-population
 
 Configuration values now pre-populate inputs in `--interactive` and `--dry-run` modes:
 
@@ -226,14 +226,14 @@ awf config show       # Display config
 awf config show -f json  # JSON output
 ```
 
-## Environment Variables (v0.5.28)
+## Environment Variables
 
 AWF supports environment variables for configuration:
 
 | Variable | Description |
 |----------|-------------|
 | `AWF_PROMPT_PATH` | Custom path for prompt file resolution |
-| `AWF_AUDIT_LOG` | Audit trail file path, or `off` to disable (v0.6.7) |
+| `AWF_AUDIT_LOG` | Audit trail file path, or `off` to disable |
 | `AWF_PLUGINS_PATH` | One plugin search/install directory; overrides local and global plugin paths |
 | `AWF_SKILLS_PATH` | Single directory searched first for named skill resolution (overrides all discovery directories) |
 | `AWF_ROLES_PATH` | Single directory for named role resolution; replaces the entire discovery chain when set |
@@ -252,7 +252,7 @@ export AWF_PROMPT_PATH="/path/to/shared/prompts"
 awf run review  # Uses prompts from $AWF_PROMPT_PATH first
 ```
 
-## Output Configuration (v0.5.29)
+## Output Configuration
 
 Control step output size and streaming behavior:
 
@@ -281,7 +281,7 @@ states:
 - **Streaming**: When `stream_to_file: true`, large outputs stream to `$XDG_STATE_HOME/awf/outputs/` instead of being held in memory
 - **Backward compatible**: Default (unlimited, no streaming) preserves existing behavior
 
-## Loop Memory Management (v0.5.29)
+## Loop Memory Management
 
 Control memory usage in long-running loops:
 
@@ -320,7 +320,7 @@ AWF monitors heap allocation and logs warnings when memory thresholds are exceed
 
 No configuration required - monitoring is automatic. Warnings appear in verbose mode (`--verbose`).
 
-## Audit Trail (v0.6.7)
+## Audit Trail
 
 AWF automatically records paired `workflow.started` / `workflow.completed` JSONL entries per execution.
 
