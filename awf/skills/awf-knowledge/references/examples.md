@@ -1,5 +1,20 @@
 # Workflow Examples
 
+## Standalone HTTP server
+
+The repository includes a runnable Go example at `examples/httpserver/`. It demonstrates a minimal `net/http` server with bounded read/write/idle timeouts, `/` and `/health` routes, signal-triggered graceful shutdown, and a PostgreSQL-backed `ItemStore` implementation.
+
+Run it from the AWF CLI repository:
+
+```bash
+go run ./examples/httpserver -addr 127.0.0.1:8080 -shutdown-timeout 10s
+curl --fail http://127.0.0.1:8080/health
+```
+
+The example's `ItemStore` contract requires `Ping`, CRUD methods, and translation of driver-specific missing-row errors to `ErrNotFound`. `NewPostgresStore` validates the DSN, pings PostgreSQL, creates the `items` table if needed, and owns the returned connection pool; call `Close` during shutdown. Use `NewPostgresStoreFromDB` when the caller owns an existing `*sql.DB`.
+
+The example is independent of `awf serve`; use [HTTP REST API](api.md) when you need workflow execution endpoints.
+
 ## Hello World
 
 ```yaml
