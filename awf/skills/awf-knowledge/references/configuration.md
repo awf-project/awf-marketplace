@@ -44,7 +44,7 @@ states:
 
 AWF resolves the alias before execution and merges alias `options` under the step's `options`. Step options win on conflicts. An alias must name a built-in provider; aliases cannot point to other aliases. Defining an alias with the same name as a built-in provider silently overrides that provider for the applicable user/project. The resolved provider name and merged options are used by execution, tool proxying, and logs.
 
-Aliases are loaded by `awf run`, including `run --step`, and `awf resume`. `awf serve` and `awf acp-serve` do not load aliases. A malformed user or local alias file fails the command with a configuration error.
+Aliases are loaded by `awf run`, including `run --step`, `awf resume`, and `awf serve`. `awf acp-serve` does not load aliases. A malformed user or local alias file fails the command with a configuration error.
 
 ## Format
 

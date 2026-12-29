@@ -47,7 +47,7 @@ states:
 curl http://localhost:2511/api/history
 ```
 
-The HTTP server does not load agent aliases from AWF configuration. Use `awf run` or `awf resume` for workflows that depend on aliases.
+The HTTP server uses the shared execution setup and loads agent aliases and roles from AWF configuration. Each HTTP execution receives its own provider, MCP/tool routing, conversation session, and cleanup scope; concurrent requests do not share tool policies or provider routing state.
 
 Each request's cancellation propagates into workflow execution. A disconnected client or cancelled request can stop active work and triggers executor cleanup; do not treat an API request as an unbounded background execution unless the caller deliberately keeps its context alive.
 
