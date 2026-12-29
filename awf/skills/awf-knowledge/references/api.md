@@ -47,7 +47,7 @@ states:
 curl http://localhost:2511/api/history
 ```
 
-The HTTP server uses the shared execution setup and loads agent aliases and roles from AWF configuration. Each HTTP execution receives its own provider, MCP/tool routing, conversation session, and cleanup scope; concurrent requests do not share tool policies or provider routing state.
+The HTTP server uses the shared execution setup and loads agent aliases and roles from AWF configuration. The server owns the facade and session registry; each HTTP execution receives its own provider, MCP/tool routing, transcript recorder, conversation session, and cleanup scope. Concurrent requests do not share tool policies, provider routing, or recorder state.
 
 Each request's cancellation propagates into workflow execution. A disconnected client or cancelled request can stop active work and triggers executor cleanup; do not treat an API request as an unbounded background execution unless the caller deliberately keeps its context alive.
 
