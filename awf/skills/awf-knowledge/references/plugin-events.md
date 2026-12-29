@@ -11,7 +11,9 @@ The `EventBus` runs in-process inside the AWF host. It:
 
 Plugins that do not declare the `events` capability receive no events and require no code changes — `BasePlugin` provides a no-op `HandleEvent` default.
 
-The host loads event-capable plugins for `awf run` and `awf resume`. Subscribers therefore receive lifecycle events emitted during a resumed attempt, including events after the resume point. `awf validate` starts plugins for validation and validator RPCs, but does not execute workflow steps or emit execution lifecycle events.
+The host loads event-capable plugins for `awf run`, `awf resume`, and executions started through `awf serve`. Subscribers therefore receive the same workflow and step lifecycle sequence for CLI and HTTP executions, including failures and resumed attempts. Concurrent HTTP executions keep their event delivery scoped to the originating run; do not merge events by process or plugin alone—correlate them with `workflow_id` and the attempt metadata. `awf validate` starts plugins for validation and validator RPCs, but does not execute workflow steps or emit execution lifecycle events.
+
+Configured subscribers are observers: a publisher or subscriber delivery error is logged and does not replace the workflow's result or HTTP response. A disabled subscriber receives no events. Keep `HandleEvent` fast and make consumers idempotent; delivery remains asynchronous and subject to the buffering and shutdown limits below.
 
 ## Delivery and Shutdown Semantics
 

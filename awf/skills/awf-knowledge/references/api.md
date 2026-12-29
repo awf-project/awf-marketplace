@@ -55,6 +55,26 @@ The standalone server uses bounded read, write, and idle timeouts. Set explicit 
 
 **Interactive API docs:** `http://localhost:2511/docs` — Swagger UI with auto-generated OpenAPI 3.1 spec.
 
+## Health
+
+Use the liveness endpoint for load balancers, orchestrators, and startup checks:
+
+```
+GET /api/health
+```
+
+It is registered before workflow-dependent handlers and does not access workflow services, plugin processes, history, or the execution bridge. A healthy HTTP server always returns `200 OK` with this JSON body:
+
+```json
+{"status":"ok"}
+```
+
+```bash
+curl --fail http://localhost:2511/api/health
+```
+
+Do not use this route as a readiness or dependency check. It only proves that the HTTP server is listening and routing requests.
+
 ## URL Grammar — scope/name
 
 All workflow-specific routes use a two-segment `{scope}/{name}` path. The `scope` identifies the workflow source:
