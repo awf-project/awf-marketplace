@@ -596,6 +596,7 @@ awf plugin list --operations             # List operations per plugin
 awf plugin list --step-types             # Show STEP TYPES capability column
 awf plugin list --validators             # Show VALIDATORS capability column
 awf plugin init awf-plugin-example --kind operation # Scaffold operation plugin repo
+awf plugin init awf-plugin-notifier --kind canonical-port # Scaffold portable operation contract
 awf plugin install <owner/repo[@version]> # Install plugin from GitHub Releases
 awf plugin update <name>                 # Update installed plugin to latest release
 awf plugin remove <name>                 # Remove installed plugin
@@ -613,11 +614,12 @@ Built-in providers (`github`, `http`, `notify`) are listed with `TYPE=builtin`. 
 
 ### awf plugin init
 
-Scaffold a complete operation plugin repository.
+Scaffold a complete operation plugin repository. Use `canonical-port` when the portable operation contract should be defined and tested before a backend is selected; see [Canonical ports](canonical-ports.md).
 
 ```bash
 awf plugin init awf-plugin-example
 awf plugin init awf-plugin-example --kind operation
+awf plugin init awf-plugin-notifier --kind canonical-port
 awf plugin init awf-plugin-example --output ./plugins
 awf plugin init awf-plugin-example --force
 ```
@@ -646,7 +648,8 @@ See [Plugins](plugins.md#create-a-plugin) for generated files, demo workflow, an
 
 | Flag | Description |
 |------|-------------|
-| `--kind operation` | Plugin kind; only operation scaffolds are supported |
+| `--kind operation` | Generate the generic operation scaffold; this is the default |
+| `--kind canonical-port` | Generate a backend-neutral operation contract with an adapter interface, offline mock, schemas, contract tests, README, and runnable demo |
 | `--output <dir>` | Parent directory for the generated repository |
 | `--force` | Overwrite conflicting generated files |
 
@@ -656,7 +659,8 @@ Common validation errors:
 |-------|-------|-----|
 | `required-prefix` | Name does not start with `awf-plugin-` | Use `awf-plugin-<name>` |
 | `invalid-name` | Name contains uppercase, underscore, or unsupported characters | Use lowercase ASCII letters, digits, hyphens |
-| `unsupported-kind` | `--kind` is not `operation` | Use `--kind operation` |
+| `unsupported-kind` | `--kind` is not `operation` or `canonical-port` | Use `--kind operation` or `--kind canonical-port` |
+| repeated `--kind` | More than one `--kind` flag was supplied | Supply at most one kind; validation fails before files are created |
 | conflict error | Target files already exist | Choose another output path or pass `--force` |
 
 ```bash

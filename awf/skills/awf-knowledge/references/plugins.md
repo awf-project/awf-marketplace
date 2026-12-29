@@ -6,7 +6,7 @@ Keep one authoritative source location per provider. Built-in providers run in-p
 
 ## Create a Plugin
 
-Prefer scaffold-first authoring. `awf plugin init` generates the repository layout, SDK wiring, tests, local install targets, demo workflow, and release workflow.
+Prefer scaffold-first authoring. `awf plugin init` generates the repository layout, SDK wiring, tests, local install targets, demo workflow, and release workflow. Choose [canonical-port](canonical-ports.md) when the operation contract must remain portable across backends.
 
 ```bash
 awf plugin init awf-plugin-example --kind operation
@@ -76,13 +76,15 @@ operation: example.echo             # correct
 ```bash
 awf plugin init awf-plugin-example
 awf plugin init awf-plugin-example --kind operation
+awf plugin init awf-plugin-notifier --kind canonical-port
 awf plugin init awf-plugin-example --output ./plugins
 awf plugin init awf-plugin-example --force
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--kind operation` | Generate an operation plugin; other kinds are rejected |
+| `--kind operation` | Generate the generic operation plugin; this is the default |
+| `--kind canonical-port` | Generate a portable operation contract with adapter and mock scaffolding |
 | `--output <dir>` | Parent directory for generated repository |
 | `--force` | Overwrite generated files when conflicts exist |
 
@@ -95,6 +97,8 @@ Validation:
 Generated Makefile targets include `test`, `lint`, `install-local`, `uninstall-local`, `package`, and `checksums`. Release assets use `awf-plugin-<name>_<version>_<os>_<arch>.tar.gz` plus checksums so `awf plugin install` can consume them.
 
 See [CLI Commands](cli-commands.md#awf-plugin-init) for command syntax and error table.
+
+See [Canonical ports](canonical-ports.md) for the generated contract and validation rules.
 
 ## Built-in GitHub Plugin
 
