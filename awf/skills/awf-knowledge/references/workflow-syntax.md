@@ -487,7 +487,7 @@ create_issue:
   on_failure: error
 ```
 
-The six operations are `tracker.create_issue`, `tracker.update_issue`, `tracker.transition`, `tracker.add_comment`, `tracker.get_issue`, and `tracker.search`. See the [Tracker Reference](tracker.md) for required inputs, normalized outputs, adapter rules, and local installation.
+The six operations are `tracker.create_issue`, `tracker.update_issue`, `tracker.transition`, `tracker.add_comment`, `tracker.get_issue`, and `tracker.search`. See the [Tracker Reference](tracker.md) for required inputs, normalized outputs, adapter rules, and local installation. For provider-specific operations, see the [Jira adapter](tracker-jira.md) and [Linear adapter](tracker-linear.md) references.
 
 ## Call Workflow State
 

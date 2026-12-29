@@ -2,6 +2,8 @@
 
 The standalone `tracker` plugin provides backend-neutral issue operations. It delegates through the AWF host to an installed, enabled adapter, such as `tracker-jira` or `tracker-linear`.
 
+For provider setup and behavior, read [Jira adapter](tracker-jira.md) or [Linear adapter](tracker-linear.md). Adapters are independent plugins: install and configure the adapter you select, in addition to `tracker`.
+
 ## Install locally
 
 From an AWF CLI checkout, build the plugin and copy its manifest into the project plugin directory. Install the adapter separately.
@@ -31,6 +33,8 @@ Set `config.backend` for `tracker` in `<storage>/plugins/plugins.json`. With `--
 ```
 
 An operation's `inputs.backend` overrides this default. The adapter must still be installed and enabled.
+
+The Jira adapter also exposes `tracker-jira.jql_search` and `tracker-jira.link_issues`; the Linear adapter exposes `tracker-linear.create_project` and `tracker-linear.move_to_project`. These provider-specific operations require their adapter runtime directly.
 
 ## Operations
 
